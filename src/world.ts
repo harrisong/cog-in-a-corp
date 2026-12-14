@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { COLLEAGUES, STATIONS } from './data';
+import { COLLEAGUES, HOME_STATIONS, STATIONS, stationsFor, type Station } from './data';
 import type { GameState } from './simulation';
+import type { Workplace } from './work-life';
 
 type Collider = { x: number; z: number; w: number; d: number };
 type Person = { group: THREE.Group; legs: THREE.Group[]; arms: THREE.Group[]; head: THREE.Group; face: THREE.Mesh; shirt: THREE.MeshStandardMaterial; skin: THREE.MeshStandardMaterial };
@@ -13,7 +14,13 @@ export class OfficeWorld {
   readonly renderer: THREE.WebGLRenderer;
   readonly player: Person;
   readonly npcs: NPC[] = [];
-  readonly colliders: Collider[] = [];
+  private readonly office = new THREE.Group();
+  private readonly home = new THREE.Group();
+  private readonly officeColliders: Collider[] = [];
+  private readonly homeColliders: Collider[] = [];
+  private root = this.office;
+  private workplace: Workplace = 'office';
+  get colliders(): Collider[] { return this.workplace === 'home' ? this.homeColliders : this.officeColliders; }
   readonly keys = new Set<string>();
   readonly position = new THREE.Vector3(0, 0, 12);
   private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -57,7 +64,12 @@ export class OfficeWorld {
     const fill = new THREE.DirectionalLight('#c0e5ff', 1.4);
     fill.position.set(20, 18, -20);
     this.scene.add(fill);
+    this.scene.add(this.office, this.home);
     this.buildOffice();
+    this.root = this.home;
+    this.buildHome();
+    this.root = this.office;
+    this.home.visible = false;
     this.player = this.person('#b7f4d0', '#c58f6b');
     this.player.group.position.copy(this.position);
     this.scene.add(this.player.group);
@@ -98,19 +110,19 @@ export class OfficeWorld {
     if (!this.materials.has(key)) this.materials.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness }));
     return this.materials.get(key)!;
   }
-  private box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, parent: THREE.Object3D = this.scene) {
+  private box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, parent: THREE.Object3D = this.root) {
     const mesh = new THREE.Mesh<THREE.BoxGeometry, THREE.Material>(this.boxGeometry, this.material(color));
     mesh.position.set(x, y, z); mesh.scale.set(w, h, d);
     mesh.castShadow = h > 0.15; mesh.receiveShadow = true;
     parent.add(mesh); return mesh;
   }
-  private cylinder(x: number, y: number, z: number, radius: number, h: number, color: string, parent: THREE.Object3D = this.scene) {
+  private cylinder(x: number, y: number, z: number, radius: number, h: number, color: string, parent: THREE.Object3D = this.root) {
     const mesh = new THREE.Mesh(this.cylinderGeometry, this.material(color));
     mesh.position.set(x, y, z); mesh.scale.set(radius, h, radius);
     mesh.castShadow = true; mesh.receiveShadow = true;
     parent.add(mesh); return mesh;
   }
-  private solid(x: number, z: number, w: number, d: number) { this.colliders.push({ x, z, w, d }); }
+  private solid(x: number, z: number, w: number, d: number) { (this.root === this.home ? this.homeColliders : this.officeColliders).push({ x, z, w, d }); }
   private text(text: string, x: number, y: number, z: number, width: number, color = '#f1f5e9', background = '#263e42', floor = false) {
     const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 160;
     const ctx = canvas.getContext('2d')!;
@@ -120,7 +132,7 @@ export class OfficeWorld {
     texture.anisotropy = 4;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width * 160 / 1024), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, side: THREE.DoubleSide }));
     mesh.position.set(x, y, z); if (floor) mesh.rotation.x = -Math.PI / 2;
-    this.scene.add(mesh); return mesh;
+    this.root.add(mesh); return mesh;
   }
 
   private plant(x: number, z: number, scale = 1) {
@@ -134,7 +146,7 @@ export class OfficeWorld {
       leaf.scale.set(0.42, 0.65, 0.24); leaf.rotation.set(0.3, angle, 0.45); leaf.castShadow = true;
       group.add(leaf);
     }
-    this.scene.add(group); this.solid(x, z, 0.75 * scale, 0.75 * scale);
+    this.root.add(group); this.solid(x, z, 0.75 * scale, 0.75 * scale);
   }
   private chair(x: number, z: number, angle = 0, color = '#667f7d') {
     const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = angle;
@@ -143,7 +155,7 @@ export class OfficeWorld {
     this.cylinder(0, 0.29, 0, 0.07, 0.5, '#394a4a', group);
     this.box(0, 0.09, 0, 0.78, 0.08, 0.09, '#394a4a', group);
     this.box(0, 0.09, 0, 0.09, 0.08, 0.78, '#394a4a', group);
-    this.scene.add(group);
+    this.root.add(group);
   }
   private monitor(x: number, z: number, facing = 0) {
     const g = new THREE.Group(); g.position.set(x, 1.15, z); g.rotation.y = facing;
@@ -155,7 +167,7 @@ export class OfficeWorld {
     this.box(0, 0.04, 0, 0.07, 0.23, 0.07, '#2e4046', g);
     this.box(0, -0.06, 0, 0.4, 0.04, 0.25, '#2e4046', g);
     this.box(0, -0.035, 0.48, 0.65, 0.035, 0.23, '#667a7d', g);
-    this.scene.add(g);
+    this.root.add(g);
   }
   private desk(x: number, z: number) {
     this.box(x, 1.08, z, 4.8, 0.15, 2.2, '#d5b991');
@@ -171,7 +183,7 @@ export class OfficeWorld {
   }
   private glass(x: number, z: number, w: number, d: number, h = 3.5) {
     const mesh = new THREE.Mesh(this.boxGeometry, new THREE.MeshPhysicalMaterial({ color: '#b6d6d5', roughness: 0.15, transparent: true, opacity: 0.15, depthWrite: false }));
-    mesh.position.set(x, h / 2, z); mesh.scale.set(w, h, d); this.scene.add(mesh);
+    mesh.position.set(x, h / 2, z); mesh.scale.set(w, h, d); this.root.add(mesh);
     this.box(x, 0.12, z, w + 0.02, 0.12, d + 0.02, '#5e7778');
     this.box(x, h, z, w + 0.02, 0.08, d + 0.02, '#5e7778');
     for (const side of [-1, 1]) this.box(x + (w > d ? side * w / 2 : 0), h / 2, z + (d > w ? side * d / 2 : 0), 0.08, h, 0.08, '#5e7778');
@@ -299,15 +311,104 @@ export class OfficeWorld {
     this.plant(-6, 18.4, 1.3); this.plant(6, 18.4, 1.3);
     this.text('MONOLITH / WORK IS A PLACE', 0, 0.115, 16.7, 13, '#657970', '#d9d6c9', true);
     for (const [x, z] of [[-12, 18], [9, 17], [2, -9], [-11, -9]]) this.plant(x, z, 1.2);
-    // Floating quest markers: unambiguous, original, game-like wayfinding.
-    STATIONS.forEach(station => {
+    this.createMarkers(STATIONS);
+  }
+
+  private createMarkers(stations: Station[]) {
+    stations.forEach(station => {
       const marker = new THREE.Group(); marker.position.set(station.x, 0, station.z);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.78, 40), new THREE.MeshBasicMaterial({ color: station.color, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
       ring.rotation.x = -Math.PI / 2; ring.position.y = 0.11; marker.add(ring);
       const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.25), new THREE.MeshStandardMaterial({ color: station.color, emissive: station.color, emissiveIntensity: 0.3, metalness: 0.1, roughness: 0.4 }));
       diamond.position.y = 2.8; marker.add(diamond);
-      this.scene.add(marker); this.markers.push({ object: marker, id: station.id });
+      this.root.add(marker); this.markers.push({ object: marker, id: station.id });
     });
+  }
+
+  private buildHome() {
+    this.box(0, -0.6, 0, 28, 1.1, 26, '#8b9b90');
+    this.box(0, -0.04, 0, 28, 0.12, 26, '#cfb18e');
+    for (let z = -12.5; z < 13; z += 0.8) {
+      this.box(0, 0.025, z, 27.8, 0.015, 0.028, '#b79773');
+      for (let x = -12; x < 14; x += 5) this.box(x + (Math.round(z * 10) % 3), 0.026, z, 0.028, 0.015, 0.8, '#b79773');
+    }
+    this.box(0, 2.2, -13, 28, 4.4, 0.24, '#e4d6c4');
+    this.box(-14, 0.65, 0, 0.25, 1.3, 26, '#e4d6c4');
+    this.box(14, 0.65, 0, 0.25, 1.3, 26, '#e4d6c4');
+    for (const x of [-8, 0, 8]) {
+      this.box(x, 3, -12.8, 5.8, 3.2, 0.05, '#b6d5da');
+      this.box(x, 3, -12.7, 0.09, 3.2, 0.1, '#fcf3e2');
+      this.box(x, 3, -12.68, 5.8, 0.08, 0.1, '#fcf3e2');
+      for (const side of [-1, 1]) this.box(x + side * 3, 3, -12.6, 0.45, 3.4, 0.25, '#b4c5ad');
+    }
+    // Bedroom / workstation. No commute, but the desk is uncomfortably close to bed.
+    this.box(-8, 0.04, -7, 10.5, 0.035, 10, '#b6bfb1');
+    this.box(-11.2, 0.45, -9.5, 2.8, 0.7, 4.2, '#e4d9bf');
+    this.box(-11.2, 0.85, -9, 2.75, 0.18, 3.1, '#8aa5a0');
+    this.box(-11.2, 0.9, -11, 2.2, 0.2, 0.8, '#f4eee1'); this.solid(-11.2, -9.5, 2.8, 4.2);
+    this.box(-7, 1.08, -7.5, 4.8, 0.15, 1.8, '#e1c39a');
+    this.box(-8.9, 0.52, -7.5, 0.13, 1.05, 1.65, '#f1e6d6');
+    this.box(-5.1, 0.52, -7.5, 0.13, 1.05, 1.65, '#f1e6d6'); this.solid(-7, -7.5, 4.8, 1.8);
+    this.monitor(-7, -7.8); this.chair(-7, -6, Math.PI, '#9eb6a6');
+    this.cylinder(-5.8, 1.3, -7.3, 0.14, 0.3, '#c77f5c');
+    this.text('SIX STEPS TO WORK', -7, 0.07, -3.7, 6, '#547060', '#b6bfb1', true);
+    // Video-call wall, with a deliberately ordinary domestic backdrop.
+    this.box(0, 1.05, -9.8, 4.7, 0.16, 1.3, '#ae825e'); this.solid(0, -9.8, 4.7, 1.3);
+    this.box(0, 2.2, -10, 4, 2.05, 0.15, '#30474d');
+    for (let i = 0; i < 4; i++) {
+      const x = -1.45 + i * 0.97;
+      this.box(x, 2.2, -9.9, 0.84, 1.32, 0.04, ['#9aaed0', '#d0aa76', '#91b5a1', '#b7a1ca'][i]);
+      this.box(x, 2.4, -9.85, 0.32, 0.38, 0.03, ['#d7a482', '#79533f', '#ba8266', '#efc7a0'][i]);
+      this.box(x, 1.99, -9.85, 0.5, 0.4, 0.03, '#47656a');
+    }
+    this.text('YOU ARE ON MUTE', 0, 3.6, -12.5, 6, '#6b6253', '#e4d6c4');
+    this.plant(-3.1, -10.5); this.plant(3, -11);
+    // Kitchen with stove, sink, fridge, and a breakfast island.
+    this.box(8.3, 0.04, -7.3, 9.4, 0.04, 10.4, '#e1d6be');
+    this.box(8, 0.67, -9.1, 8, 1.3, 2.2, '#a9b9a2');
+    this.box(8, 1.36, -9.1, 8.3, 0.13, 2.35, '#f4e9d7'); this.solid(8, -9.1, 8.3, 2.35);
+    this.box(5.8, 1.45, -9.1, 1.5, 0.06, 1.3, '#52676c');
+    for (const x of [5.4, 6.1]) for (const z of [-9.5, -8.8]) this.cylinder(x, 1.5, z, 0.2, 0.035, '#293f45');
+    this.box(9, 1.46, -9.1, 1.35, 0.05, 1.1, '#8fabb0');
+    this.box(9, 1.7, -9.6, 0.08, 0.5, 0.08, '#b4c2bc');
+    this.box(12, 1.6, -11.3, 1.7, 3.2, 1.65, '#eef0e4'); this.solid(12, -11.3, 1.7, 1.65);
+    this.box(11.5, 1.8, -10.45, 0.08, 0.9, 0.1, '#7f9488');
+    this.cylinder(7.2, 0.95, -1.5, 1.35, 0.14, '#e6c49b');
+    this.cylinder(7.2, 0.46, -1.5, 0.15, 0.9, '#82917d'); this.solid(7.2, -1.5, 2.7, 2.7);
+    this.chair(9.1, -1.5, Math.PI / 2, '#bcb27d');
+    this.cylinder(7.2, 1.1, -1.5, 0.35, 0.17, '#d09b66');
+    // Living room and separate work-related portals around the common space.
+    this.box(-6.5, 0.055, 3, 11.8, 0.05, 7.4, '#c6a8a0');
+    this.box(-11.3, 0.65, 3, 2.2, 1, 6, '#728f82');
+    this.box(-12.25, 1.1, 3, 0.35, 1.2, 6, '#728f82'); this.solid(-11.3, 3, 2.2, 6);
+    for (const z of [0.4, 5.6]) this.box(-11.2, 1.05, z, 2.4, 0.75, 0.6, '#728f82');
+    this.box(-10.5, 1.2, 1.4, 0.7, 0.4, 0.7, '#e4bd80');
+    this.box(-5.5, 0.53, 3, 2.5, 0.15, 2, '#e6c6a2'); this.solid(-5.5, 3, 2.5, 2);
+    this.box(-5.7, 0.65, 3, 0.6, 0.08, 0.8, '#96a0bd');
+    this.box(-2, 0.92, -3, 2.2, 0.15, 1.5, '#d2ab7f'); this.solid(-2, -3, 2.2, 1.5);
+    this.box(-2, 1.05, -3, 0.8, 0.08, 0.9, '#f0eadd');
+    this.text('IMPACT PACKET', -2, 1.1, -3, 1.2, '#51695b', '#f0eadd', true);
+    this.box(3, 1.08, -3.2, 2.2, 0.15, 1.4, '#d2ab7f'); this.solid(3, -3.2, 2.2, 1.4);
+    this.monitor(3, -3.3);
+    const remoteLight = this.box(3.8, 1.27, -3, 0.1, 0.1, 0.1, '#a2ebcc');
+    remoteLight.material = new THREE.MeshBasicMaterial({ color: '#a2ebcc' }); this.lights.push(remoteLight);
+    this.box(11.4, 0.86, 2.8, 1.5, 0.14, 1.7, '#d2ab7f'); this.solid(11.4, 2.8, 1.5, 1.7);
+    this.box(11.4, 1.15, 2.8, 0.55, 0.55, 0.1, '#5f7485');
+    this.plant(12.3, 0); this.plant(-12.4, 7.8, 1.2);
+    // Private bathroom and the small balcony beyond the laptop's reach.
+    this.box(10.2, 0.06, 8.3, 6, 0.06, 7.3, '#bed4cf');
+    this.box(7.1, 0.95, 9.5, 0.13, 1.9, 5.6, '#e2e7d9'); this.solid(7.1, 9.5, 0.13, 5.6);
+    this.cylinder(12, 0.55, 9.5, 0.5, 0.65, '#f4f2e6'); this.solid(12, 9.5, 1, 1);
+    this.box(12, 1, 10, 1, 1.1, 0.45, '#f4f2e6');
+    this.box(11.8, 0.95, 5.5, 1.4, 0.3, 0.8, '#e5e9dc'); this.solid(11.8, 5.5, 1.4, 0.8);
+    this.box(-6, 0.07, 10, 12, 0.06, 5.6, '#acb9a5');
+    this.box(-6, 0.8, 12.6, 12, 0.09, 0.1, '#637c71');
+    for (let x = -11.5; x < 0; x += 1.5) this.box(x, 0.4, 12.6, 0.06, 0.8, 0.06, '#637c71');
+    this.chair(-4, 10.2, -Math.PI / 3, '#d0b984'); this.plant(-10.5, 11.1); this.plant(-1, 11.6);
+    this.box(1, 0.09, 10, 3, 0.06, 2.5, '#bb926d');
+    this.text('CLOSE THE LAPTOP', 1, 0.13, 10, 2.8, '#fff2db', '#bb926d', true);
+    this.text('HOME / ALSO A PLACE TO LIVE', -6, 0.11, 7, 9, '#646f61', '#cfb18e', true);
+    this.createMarkers(HOME_STATIONS);
   }
 
   private person(color: string, skinColor: string): Person {
@@ -353,7 +454,7 @@ export class OfficeWorld {
     }
   }
   private blocked(x: number, z: number, radius = 0.35) {
-    if (Math.abs(x) > 27.2 || Math.abs(z) > 19.9) return true;
+    if (Math.abs(x) > (this.workplace === 'home' ? 13.4 : 27.2) || Math.abs(z) > (this.workplace === 'home' ? 12.3 : 19.9)) return true;
     return this.colliders.some(c => Math.abs(x - c.x) < c.w / 2 + radius && Math.abs(z - c.z) < c.d / 2 + radius);
   }
   private lineBlocked(a: THREE.Vector3, b: THREE.Vector3) {
@@ -366,7 +467,7 @@ export class OfficeWorld {
   }
   nearest(): string | null {
     let distance = 3.1, target: string | null = null;
-    for (const s of STATIONS) {
+    for (const s of stationsFor(this.workplace)) {
       const d = Math.hypot(this.position.x - s.x, this.position.z - s.z);
       if (d < distance && !this.lineBlocked(this.position, new THREE.Vector3(s.x, 0, s.z))) { distance = d; target = s.id; }
     }
@@ -376,7 +477,17 @@ export class OfficeWorld {
     }
     return target;
   }
-  resetPosition() { this.position.set(0, 0, 12); this.keys.clear(); }
+  setWorkplace(workplace: Workplace) {
+    if (this.workplace === workplace) return;
+    this.workplace = workplace;
+    this.office.visible = workplace === 'office'; this.home.visible = workplace === 'home';
+    this.npcs.forEach(npc => { npc.group.visible = workplace === 'office'; });
+    this.desiredDistance = workplace === 'home' ? 21 : 29;
+    this.incidentLight.position.set(workplace === 'home' ? 3 : 19, 4, workplace === 'home' ? -1 : -12);
+    this.renderer.domElement.setAttribute('aria-label', `Interactive 3D ${workplace === 'home' ? 'home apartment' : 'office'}. Use WASD to move and E to interact.`);
+    this.resetPosition();
+  }
+  resetPosition() { this.position.set(0, 0, this.workplace === 'home' ? 5.5 : 12); this.keys.clear(); }
   setMap(canvas: HTMLCanvasElement) { this.mapCanvas = canvas; this.mapCtx = canvas.getContext('2d'); }
   resize() {
     const { clientWidth: w, clientHeight: h } = this.container;
@@ -412,8 +523,8 @@ export class OfficeWorld {
     this.player.legs.forEach((leg, i) => { leg.rotation.x = moving ? Math.sin(this.walkingTime + i * Math.PI) * 0.5 : 0; });
     this.player.arms.forEach((arm, i) => { arm.rotation.x = moving ? -Math.sin(this.walkingTime + i * Math.PI) * 0.45 : Math.sin(this.ambientTime * 1.5 + i) * 0.035; });
     for (const npc of this.npcs) {
-      npc.group.visible = state?.reports[npc.id] !== 'laid-off';
-      if (npc.manager && active) {
+      npc.group.visible = this.workplace === 'office' && state?.reports[npc.id] !== 'laid-off';
+      if (npc.manager && active && this.workplace === 'office') {
         // Patrol in the wide east-west corridor; line-of-sight is occluded by furniture and partitions.
         const old = npc.group.position.clone();
         const t = this.ambientTime * (npc.id === 'morgan' ? 0.13 : 0.09) + npc.phase;
@@ -459,17 +570,20 @@ export class OfficeWorld {
   drawMap(target: string | null, expanded = false) {
     const ctx = this.mapCtx, canvas = this.mapCanvas;
     if (!ctx || !canvas) return;
-    const w = canvas.width, h = canvas.height, scale = Math.min((w - 24) / 56, (h - 24) / 42);
+    const home = this.workplace === 'home', width = home ? 28 : 56, depth = home ? 26 : 42;
+    const w = canvas.width, h = canvas.height, scale = Math.min((w - 24) / width, (h - 24) / depth);
     const px = (x: number) => w / 2 + x * scale, pz = (z: number) => h / 2 + z * scale;
     ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#19292d'; ctx.fillRect(0, 0, w, h);
-    const areas: [number, number, number, number, string][] = [[-20, -14, 13, 11, '#41465c'], [-5, -15, 14, 10, '#554d3c'], [7, -15, 7, 10, '#514456'], [20, -14, 13, 12, '#3b5057'], [-2, 4, 24, 15, '#344d44'], [20, 12, 13, 15, '#605039'], [-21, -1.5, 10, 10, '#57434a'], [-24, 12, 6, 15, '#36594b'], [24, 0, 6, 8, '#38535b']];
+    const areas: [number, number, number, number, string][] = home
+      ? [[-8, -7, 10.5, 10, '#43594b'], [0, -8, 7, 8, '#41465c'], [8.3, -7.3, 9.4, 10.4, '#605039'], [-6.5, 3, 11.8, 7.4, '#57434a'], [10.2, 8.3, 6, 7.3, '#38535b'], [-6, 10, 12, 5.6, '#43594b']]
+      : [[-20, -14, 13, 11, '#41465c'], [-5, -15, 14, 10, '#554d3c'], [7, -15, 7, 10, '#514456'], [20, -14, 13, 12, '#3b5057'], [-2, 4, 24, 15, '#344d44'], [20, 12, 13, 15, '#605039'], [-21, -1.5, 10, 10, '#57434a'], [-24, 12, 6, 15, '#36594b'], [24, 0, 6, 8, '#38535b']];
     areas.forEach(([x, z, width, depth, color]) => { ctx.fillStyle = color; ctx.fillRect(px(x - width / 2), pz(z - depth / 2), width * scale, depth * scale); });
-    ctx.strokeStyle = '#789087'; ctx.lineWidth = 1; ctx.strokeRect(px(-28), pz(-21), 56 * scale, 42 * scale);
-    for (const s of STATIONS) {
+    ctx.strokeStyle = '#789087'; ctx.lineWidth = 1; ctx.strokeRect(px(-width / 2), pz(-depth / 2), width * scale, depth * scale);
+    for (const s of stationsFor(this.workplace)) {
       ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(px(s.x), pz(s.z), s.id === target ? 5 : 3, 0, Math.PI * 2); ctx.fill();
       if (expanded) { ctx.font = '600 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(s.marker, px(s.x), pz(s.z) - 8); }
     }
-    this.npcs.filter(n => n.manager).forEach(npc => {
+    this.npcs.filter(n => n.manager && n.group.visible).forEach(npc => {
       ctx.fillStyle = '#ff946b'; ctx.beginPath(); ctx.arc(px(npc.group.position.x), pz(npc.group.position.z), 3, 0, Math.PI * 2); ctx.fill();
     });
     ctx.save(); ctx.translate(px(this.position.x), pz(this.position.z)); ctx.rotate(-this.player.group.rotation.y + Math.PI);

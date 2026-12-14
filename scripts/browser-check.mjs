@@ -1,14 +1,18 @@
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { createServer } from 'vite';
 
 await mkdir('artifacts', { recursive: true });
+const server = process.env.BASE_URL ? null : await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server?.listen();
+const baseUrl = (process.env.BASE_URL || server.resolvedUrls.local[0]).replace(/\/$/, '');
 const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
 const errors = [];
 page.on('pageerror', error => { errors.push(error.message); console.error('Browser error:', error.message); });
-await page.goto(`${process.env.BASE_URL || 'http://127.0.0.1:5174'}/?debug=1`, { waitUntil: 'networkidle' });
+await page.goto(`${baseUrl}/?debug=1`, { waitUntil: 'networkidle' });
 assert.match(await page.title(), /Cog in a Corp/, 'the intended game server is running');
 await page.locator('#loading').waitFor({ state: 'detached' });
 await page.screenshot({ path: 'artifacts/01-badge-in.png' });
@@ -105,6 +109,82 @@ await page.keyboard.press('Escape');
 await page.setViewportSize({ width: 390, height: 844 });
 await page.screenshot({ path: 'artifacts/07-mobile.png' });
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+
+// Plan a one-day WFH override on a recurring hybrid week, through the real UI.
+await page.setViewportSize({ width: 1440, height: 1000 });
+await page.keyboard.press('KeyB');
+const beforePlanning = await page.evaluate(() => window.__COG__.snapshot());
+await page.locator('#plan-schedule').selectOption('hybrid');
+await page.locator('#plan-next').selectOption('home');
+await page.screenshot({ path: 'artifacts/08-hybrid-planner.png' });
+await page.locator('#schedule-form button[type=submit]').click();
+const planned = await page.evaluate(() => window.__COG__.snapshot());
+assert.equal(planned.workplace, 'office');
+assert.equal(planned.happiness, beforePlanning.happiness);
+assert.equal(planned.freeTime, beforePlanning.freeTime);
+await page.keyboard.press('Escape');
+await page.locator('[data-menu=end]').click();
+assert.match(await page.locator('[data-next-day]').textContent(), /Home/);
+await page.locator('[data-next-day]').click();
+await page.waitForFunction(() => window.__COG__.snapshot().workplace === 'home');
+assert.equal(await page.locator('body').evaluate(body => body.classList.contains('working-home')), true);
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).freeTime, 210);
+assert.match(await page.locator('#world canvas').getAttribute('aria-label'), /home apartment/);
+
+const homeColliders = await page.evaluate(() => window.__COG__.colliders());
+const homeBlocked = (x, z) => Math.abs(x) > 13.4 || Math.abs(z) > 12.3 || homeColliders.some(c => Math.abs(x - c.x) < c.w / 2 + 0.35 && Math.abs(z - c.z) < c.d / 2 + 0.35);
+const homeVisited = new Set(['0,11']), homeQueue = [[0, 11]];
+for (let i = 0; i < homeQueue.length; i++) {
+  const [x, z] = homeQueue[i];
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = x + dx, nz = z + dz, key = `${nx},${nz}`;
+    if (!homeVisited.has(key) && !homeBlocked(nx / 2, nz / 2)) { homeVisited.add(key); homeQueue.push([nx, nz]); }
+  }
+}
+for (const [id, x, z] of [['desk', -7, -5], ['meeting', 0, -6], ['cafe', 8, -5], ['pod', -8, 3], ['server', 3, -1], ['hr', 8, 3], ['executive', -2, -1], ['bathroom', 10, 8], ['exit', 1, 9], ['balcony', -7, 9]]) {
+  assert.ok(homeVisited.has(`${x * 2},${z * 2}`), `home ${id} is reachable around furniture`);
+}
+await page.screenshot({ path: 'artifacts/09-home-office.png' });
+await station('Home workstation', -7, -5); await action('work-boundary');
+await page.keyboard.press('KeyE'); await action('review-patch');
+await page.keyboard.press('KeyE'); await action('ship');
+await station('Video-call nook', 0, -6); await action('team-checkin');
+await page.keyboard.press('KeyE');
+assert.equal(await page.locator('[data-action=team-checkin]').isDisabled(), true);
+await page.locator('[data-contact=alex]').click();
+assert.equal(await page.locator('#modal h2').textContent(), 'Taylor');
+await action('talk:alex');
+await page.keyboard.press('KeyE'); await action('meeting-evidence');
+await station('Your own kitchen', 8, -5); await action('clan-noodle');
+await station('Sofa & focus time', -8, 3); await action('personal-time');
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).freeTime, 90);
+await page.keyboard.press('KeyE'); await action('hide');
+await page.waitForFunction(() => window.__COG__.snapshot().completed.includes('hide'), undefined, { timeout: 60000 });
+await station('Remote incident console', 3, -1); await action('incident-start');
+await page.keyboard.press('KeyE'); await action('diagnose');
+await page.keyboard.press('KeyE'); await action('recover');
+await station('Review packet corner', -2, -1);
+await page.locator('[data-action=review-team]').click();
+await page.locator('#scorecard-form button[type=submit]').click();
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 6);
+await page.keyboard.press('KeyM');
+await page.screenshot({ path: 'artifacts/10-home-map.png' });
+await page.keyboard.press('Escape');
+await page.setViewportSize({ width: 390, height: 844 });
+await page.screenshot({ path: 'artifacts/11-home-mobile.png' });
+assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+await page.reload({ waitUntil: 'networkidle' });
+await page.locator('#resume-btn').click();
+const homeResume = await page.evaluate(() => window.__COG__.snapshot());
+assert.equal(homeResume.workplace, 'home'); assert.equal(homeResume.freeTime, 90);
+assert.equal(homeResume.completed.length, 6);
+assert.match(await page.locator('#world canvas').getAttribute('aria-label'), /home apartment/);
+// The override is consumed; Thursday follows the hybrid schedule and Friday returns to the office.
+await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click(); await page.locator('[data-next-day]').click();
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).workplace, 'home');
+await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click(); await page.locator('[data-next-day]').click();
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).workplace, 'office');
+assert.match(await page.locator('#world canvas').getAttribute('aria-label'), /3D office/);
 assert.deepEqual(errors, []);
 console.log(JSON.stringify({ result: 'PASS', errors, render: await page.evaluate(() => window.__COG__.renderStats()), screenshots: 'artifacts/' }, null, 2));
-} finally { await browser.close(); }
+} finally { await browser.close(); await server?.close(); }

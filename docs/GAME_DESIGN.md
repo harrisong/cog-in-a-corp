@@ -18,11 +18,31 @@ The goal is the systemic freedom and consequence of an urban sandbox, translated
 
 ## 2. What is playable today
 
-The browser vertical slice includes one roofless, stylized 3D office floor with free movement, collision, camera orbit/zoom, animated colleagues, two manager patrols with occluded line of sight, ten interaction locations, six optional daily objectives, and a persistent career state.
+The browser vertical slice includes a roofless, stylized 3D office floor and a separate explorable home apartment. Both have movement, collision, camera orbit/zoom, ten interaction locations, six optional daily objectives, and a persistent career state. The office includes animated colleagues and two manager patrols with occluded line of sight; home provides video calls and remote versions of the work activities.
 
 ### Current loop
 
 `Badge in → explore → choose interactions → manage needs / attention → finish stories → clock out → review impact → another day`
+
+### Work-life scheduling (0.2)
+
+Office, remote, and a repeating Monday/Wednesday/Friday-office hybrid week can be selected at badge-in. The calendar supports future-only schedule changes and a one-shift override. Today's location is locked; both the shift review and the planner show the next environment.
+
+WFH starts the day with 90 additional personal minutes, +10 happiness, −8 stress, and +6 energy. The baseline personal-time budget is 120 minutes; WFH provides 210. Day-start effects are applied once, and opening a preview or resuming a save does not replay them.
+
+At clock-out, use `strain = max(0, consecutiveHomeDays − 2, homeDaysInLastFiveShifts − 3)` for a home shift. The latest five includes the current shift; one office day cannot erase a predominantly remote recent history.
+
+| Closing shift | Burnout | Happiness | Team trust | Team spirit |
+| --- | --- | --- | --- | --- |
+| Office | −10 | +3 | +5 | +7 |
+| Home, no strain | +2 | 0 | 0 | 0 |
+| Home, strain > 0 | +min(20, 4 + 4 × strain) | −min(26, 6 + 4 × strain) | −min(13, 3 + 2 × strain) | −min(14, 4 + 2 × strain) |
+
+Staying until 18:00 adds +5 burnout and −5 happiness. A shutdown-boundary action spends 30 personal minutes and reduces closing burnout by 4. A team check-in spends 30 for +3 trust / +4 spirit. A personal break spends 60 for +8 happiness / −3 burnout / −8 stress. Each action is available once per shift. Metrics clamp to 0–100. Connection changes also adjust individual coworker relationships, excluding laid-off colleagues.
+
+Burnout reduces next-day starting energy by `0.4 × burnout`, scales active energy drain by `1 + burnout / 100`, and adds stress pressure. At 60+, happiness also declines slowly during play. Team trust below 40 reduces ship recognition to +12 reputation; spirit below 40 reduces a constructive meeting to +6 influence and incident response time by 30 seconds. Hybrid schedules, breaks, boundaries, and deliberate contact support recovery.
+
+These are authored game-balance rules for the fictional employer, not empirical claims about remote work. Work-life state is persistent and separate from daily needs. The last ten workplace choices and the completed consecutive-WFH streak survive saves, role changes, and employer changes. Legacy saves default to office work without losing their existing career state.
 
 - Start with any of five roles; switch through the character editor.
 - Action availability reflects role, prerequisites, cooldowns, time of day, and completed work.

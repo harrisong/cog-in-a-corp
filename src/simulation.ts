@@ -1,7 +1,8 @@
 import { CAMPUSES, COLLEAGUES, ROLES, type Campus, type MissionId, type Role, type StationId } from './data';
+import { adjustTeam, beginWorkday, newWorkLife, nextWorkplace, settleWorkday, validWorkLifeSave, type WorkLifeState, type WorkSchedule } from './work-life';
 
 export const SAVE_KEY = 'cog-in-a-corp-v1';
-export interface GameState {
+export interface GameState extends WorkLifeState {
   version: 1;
   name: string;
   role: Role;
@@ -47,8 +48,9 @@ export interface Outcome { text: string; tone: 'good' | 'bad' | 'info'; }
 export interface Action { id: string; label: string; description: string; disabled?: boolean; tag?: string; }
 export const clamp = (n: number, min = 0, max = 100) => Math.max(min, Math.min(max, n));
 
-export function newGame(name: string, role: Role, campus: Campus): GameState {
-  return {
+export function newGame(name: string, role: Role, campus: Campus, schedule: WorkSchedule = 'office'): GameState {
+  const state: GameState = {
+    ...newWorkLife(schedule),
     version: 1, name: name.trim().slice(0, 24) || 'New hire', role, campus,
     day: 1, time: 9 * 60, energy: 88, stress: 18, bladder: 12, heat: 0,
     reputation: 36, influence: ROLES[role].influence, stock: 142.8,
@@ -60,6 +62,8 @@ export function newGame(name: string, role: Role, campus: Campus): GameState {
     lastResult: 'Your badge works. A promising start.', lastDayScore: 0,
     company: 'Monolith', mining: false, score: 0, reports: {}, reviewScores: {}, flags: [],
   };
+  beginWorkday(state);
+  return state;
 }
 
 export function loadGame(raw: string | null): GameState | null {
@@ -68,6 +72,7 @@ export function loadGame(raw: string | null): GameState | null {
     const s = JSON.parse(raw);
     if (!s || s.version !== 1 || typeof s.name !== 'string' || !Object.hasOwn(ROLES, s.role) || !Object.hasOwn(CAMPUSES, s.campus)) return null;
     const base = newGame(s.name, s.role, s.campus);
+    if (!validWorkLifeSave(s)) return null;
     for (const [key, value] of Object.entries(base)) {
       if (s[key] === undefined) continue;
       if (typeof value === 'number' && (typeof s[key] !== 'number' || !Number.isFinite(s[key]))) return null;
@@ -108,36 +113,41 @@ function effect(s: GameState, values: Partial<Pick<GameState, 'energy' | 'stress
   }
 }
 const act = (id: string, label: string, description: string, tag?: string, disabled = false): Action => ({ id, label, description, tag, disabled });
+const incidentWindow = (s: GameState) => (s.teamSpirit < 40 ? 120 : 150) + (s.clan === 'Night owls' ? 30 : 0);
 
 export function actionsFor(s: GameState, target: StationId | string): Action[] {
   const done = (id: MissionId) => s.completed.includes(id);
   const cooling = (id: string) => (s.cooldowns[id] ?? 0) > s.elapsed;
+  const home = s.workplace === 'home';
   switch (target) {
     case 'desk': return [
       act('review-patch', 'Review the AI-generated patch', 'The cache key ignores the customer ID. What could go wrong?', s.reviewed ? 'REVIEWED' : 'CODE REVIEW', s.reviewed),
-      act('ship', 'Ship a tested fix', 'Real work. Measurable impact. Suspiciously few slides.', '+18 REP', !s.reviewed || done('ship')),
+      act('ship', 'Ship a tested fix', s.teamTrust < 40 ? 'Low team trust makes your impact harder to get recognized.' : 'Real work. Measurable impact. Suspiciously few slides.', s.teamTrust < 40 ? '+12 REP' : '+18 REP', !s.reviewed || done('ship')),
       act('slop', 'Approve all 800 generated lines', 'Fast delivery. Slow consequences. Skips the actual review.', '+HEAT', done('ship') || cooling('slop')),
       act('pip-work', 'Document your PIP deliverable', 'Write evidence, request feedback, and close a measurable task.', s.pip ? `${s.pipWork}/3 DONE` : 'PIP ONLY', !s.pip || cooling('pip-work')),
       act('idle', 'Set status to “deep work”', 'Take a breather. Managers may interpret the silence creatively.', '+ENERGY', cooling('idle')),
+      act('work-boundary', 'Set a hard end-of-day boundary', 'Spend 30 personal minutes planning a shutdown ritual. −4 burnout at clock-out.', 'ONCE / DAY', s.freeTime < 30 || s.flags.includes('work-boundary')),
     ];
     case 'meeting': return [
-      act('meeting-evidence', 'Bring evidence and a smaller scope', 'Weekly ops: propose a rollback, an owner, and a realistic deadline.', '+12 INFLUENCE', done('meeting')),
+      act('meeting-evidence', 'Bring evidence and a smaller scope', 'Weekly ops: propose a rollback, an owner, and a realistic deadline.', s.teamSpirit < 40 ? '+6 INFLUENCE' : '+12 INFLUENCE', done('meeting')),
       act('meeting-buzz', '“Let’s leverage an AI-first north star”', 'The VP nods. The engineer quietly opens another job board.', '+INFLUENCE', done('meeting')),
       act('meeting-blame', 'Make it someone else’s action item', 'You escape a task. Your teammates remember.', '+HEAT', done('meeting')),
+      act('team-checkin', home ? 'Make time for a real team video call' : 'Reconnect with the team in person', 'Spend 30 personal minutes. +3 team trust, +4 team spirit. A little connection helps.', 'ONCE / DAY', s.freeTime < 30 || s.flags.includes('team-checkin')),
     ];
     case 'cafe': return [
-      act('clan-noodle', `Join the builders · ${CAMPUSES[s.campus].food}`, 'Engineers trading debugging stories. +energy, +peer trust.', 'BUILDERS', done('clan')),
+      act('clan-noodle', `${home ? 'Virtual builders’ lunch' : 'Join the builders'} · ${CAMPUSES[s.campus].food}`, 'Engineers trading debugging stories. +energy, +peer trust.', 'BUILDERS', done('clan')),
       act('clan-salad', 'Join the networkers · salad bowls', 'Everyone knows someone on the promotion committee.', 'NETWORKERS', done('clan')),
       act('clan-coffee', 'Join the night owls · coffee & toast', 'Your incident-response people. Coffee has a bathroom cost.', 'NIGHT OWLS', done('clan')),
       act('coffee', 'One more coffee', 'Borrow some energy from your future self.', '+16 ENERGY', cooling('coffee')),
-      act('overtime', 'Claim the free overtime dinner', `Available after ${CAMPUSES[s.campus].mealHour}:00. Stay late, eat free, burn out a little.`, 'GOLDEN HANDCUFFS', s.time < CAMPUSES[s.campus].mealHour * 60 || cooling('overtime')),
+      act('overtime', 'Claim the free overtime dinner', home ? 'A campus-only perk. Your own kitchen does not submit expense reports.' : `Available after ${CAMPUSES[s.campus].mealHour}:00. Stay late, eat free, burn out a little.`, home ? 'OFFICE ONLY' : 'GOLDEN HANDCUFFS', home || s.time < CAMPUSES[s.campus].mealHour * 60 || cooling('overtime')),
     ];
     case 'pod': return [
-      act('hide', s.hidden ? 'Leave the focus pod' : 'Become temporarily unavailable', 'Hide here for 10 seconds. Stay put; walking breaks cover.', 'STEALTH'),
+      act('hide', s.hidden ? 'Leave your focus block' : home ? 'Set do-not-disturb and settle into the sofa' : 'Become temporarily unavailable', 'Stay here for 10 seconds. Walking ends your focus block.', home ? 'DO NOT DISTURB' : 'STEALTH'),
       act('rest', 'Take a real, unproductive break', 'An audacious investment in being a person.', '+24 ENERGY', cooling('rest')),
+      act('personal-time', 'Spend an hour on your own life', 'Use 60 personal minutes. +8 happiness, −3 burnout, −8 stress.', 'ONCE / DAY', s.freeTime < 60 || s.flags.includes('personal-time')),
     ];
     case 'server': return [
-      act('incident-start', 'Start the hero-mode incident drill', 'A bad deploy is taking checkout down. You have 150 seconds.', 'SEV-1', s.incident !== 'stable'),
+      act('incident-start', 'Start the hero-mode incident drill', `A bad deploy is taking checkout down. You have ${incidentWindow(s)} seconds.`, 'SEV-1', s.incident !== 'stable'),
       act('diagnose', 'Inspect metrics and isolate the bad deploy', 'The error rate jumped at release 4.2. Establish the cause first.', 'STEP 01', s.incident !== 'active'),
       act('recover', 'Roll back, verify, and credit the team', 'Restore service. Put the fix in a blameless postmortem.', '+25 REP', s.incident !== 'diagnosed'),
       act('reboot', 'Restart everything and hope', 'A dramatic gesture is not a recovery plan.', 'RISKY', !['active', 'diagnosed'].includes(s.incident)),
@@ -183,11 +193,14 @@ export function applyAction(s: GameState, target: string, action: string, rating
   const cooldown = (seconds = 40) => { s.cooldowns[action] = s.elapsed + seconds; };
   switch (action) {
     case 'review-patch': s.reviewed = true; effect(s, { energy: -5, stress: 3 }); text = 'Caught it: the cache leaked results across accounts. You added a tenant-scoped key and a regression check.'; break;
-    case 'ship': complete(s, 'ship'); effect(s, { reputation: 18, energy: -8, heat: -8 }); market(s, 3.7); s.credits += 40; text = 'A tested patch is live. Customers notice nothing. That is the achievement. +18 reputation, +40 credits.'; break;
-    case 'slop': effect(s, { heat: 22, reputation: -8, stress: 12 }); s.incident = 'active'; s.incidentRemaining = 150; market(s, -6); cooldown(); tone = 'bad'; text = 'The AI patch broke checkout. Production is paging. You can still fix this—head to the server room.'; break;
+    case 'ship': { const reward = s.teamTrust < 40 ? 12 : 18; complete(s, 'ship'); effect(s, { reputation: reward, energy: -8, heat: -8 }); market(s, 3.7); s.credits += 40; text = `A tested patch is live. Customers notice nothing. That is the achievement. +${reward} reputation, +40 credits.`; break; }
+    case 'slop': effect(s, { heat: 22, reputation: -8, stress: 12 }); s.incident = 'active'; s.incidentRemaining = incidentWindow(s); market(s, -6); cooldown(); tone = 'bad'; text = `The AI patch broke checkout. Production is paging. You can still fix this—${s.workplace === 'home' ? 'open the remote incident console.' : 'head to the server room.'}`; break;
     case 'pip-work': s.pipWork++; effect(s, { energy: -7, reputation: 4 }); cooldown(20); text = `PIP evidence ${s.pipWork}/3 documented. Clear scope, real result, written feedback.`; if (s.pipWork >= 3) { s.pip = 0; s.flags.push('pip-complete'); effect(s, { reputation: 12, heat: -25 }); s.score += 200; text = 'PIP completed. Three documented outcomes beat a vague narrative. +12 reputation. You get to write the next chapter.'; } break;
     case 'idle': effect(s, { energy: 10, heat: 7, stress: -6 }); cooldown(); text = 'Your status is deep work. Your actual work is looking out the window. Energy restored; optics slightly worse.'; break;
-    case 'meeting-evidence': complete(s, 'meeting'); effect(s, { influence: 12, stress: -6, energy: -6 }); text = 'You brought a decision instead of another meeting. Scope reduced. Owner assigned. Twelve people get an hour back.'; break;
+    case 'meeting-evidence': complete(s, 'meeting'); effect(s, { influence: s.teamSpirit < 40 ? 6 : 12, stress: -6, energy: -6 }); text = s.teamSpirit < 40 ? 'A useful proposal, but a disconnected team struggles to rally. +6 influence. Rebuild team spirit.' : 'You brought a decision instead of another meeting. Scope reduced. Owner assigned. Twelve people get an hour back.'; break;
+    case 'work-boundary': s.freeTime -= 30; s.flags.push(action); text = 'Shutdown ritual agreed: close the laptop, mute work, and leave a handoff. −4 burnout when this shift closes.'; break;
+    case 'team-checkin': s.freeTime -= 30; s.flags.push(action); adjustTeam(s, 3, 4); text = 'You asked what people need, not whether their status dot is green. +3 team trust, +4 team spirit. −30 personal minutes.'; break;
+    case 'personal-time': s.freeTime -= 60; s.flags.push(action); s.happiness = clamp(s.happiness + 8); s.burnout = clamp(s.burnout - 3); effect(s, { stress: -8 }); text = 'An hour for a hobby, a walk, or someone you care about. +8 happiness, −3 burnout. Time well spent.'; break;
     case 'meeting-buzz': complete(s, 'meeting'); effect(s, { influence: 8, reputation: -4, stress: 8 }); text = 'Leadership loved the north star. Nobody can find it on the roadmap. +8 influence, −4 reputation.'; tone = 'info'; break;
     case 'meeting-blame': complete(s, 'meeting'); effect(s, { heat: 10, reputation: -8, stress: -3 }); s.relationships.alex = clamp(s.relationships.alex - 20); text = 'The action item belongs to Alex now. So does a very clear memory of this meeting.'; tone = 'bad'; break;
     case 'clan-noodle': case 'clan-salad': case 'clan-coffee': {
@@ -200,9 +213,9 @@ export function applyAction(s: GameState, target: string, action: string, rating
     }
     case 'coffee': effect(s, { energy: 16, bladder: 24, stress: 3 }); cooldown(); text = 'One more coffee. +16 energy. Your bladder would like to schedule a follow-up.'; break;
     case 'overtime': effect(s, { energy: 25, stress: 15 }); s.credits += 15; cooldown(150); text = 'Free dinner, paid for with an evening. +25 energy, +15 stress. The retention dashboard glows.'; break;
-    case 'hide': s.hidden = !s.hidden; s.hiddenTime = 0; text = s.hidden ? 'Focus pod occupied. Stay still for 10 seconds. Even your status dot deserves a break.' : 'Back in circulation. Try to look intentionally busy.'; break;
+    case 'hide': s.hidden = !s.hidden; s.hiddenTime = 0; text = s.hidden ? `${s.workplace === 'home' ? 'Do-not-disturb is on.' : 'Focus pod occupied.'} Stay still for 10 seconds. Even your status dot deserves a break.` : 'Back in circulation. Try to look intentionally busy.'; break;
     case 'rest': effect(s, { energy: 24, stress: -20, heat: 2 }); cooldown(60); text = 'For a minute, you are a person instead of a resource. +24 energy, −20 stress.'; break;
-    case 'incident-start': s.incident = 'active'; s.incidentRemaining = s.clan === 'Night owls' ? 180 : 150; effect(s, { stress: 10 }); market(s, -5); text = 'SEV-1: checkout errors are climbing. Inspect the metrics before touching anything.'; tone = 'bad'; break;
+    case 'incident-start': s.incident = 'active'; s.incidentRemaining = incidentWindow(s); effect(s, { stress: 10 }); market(s, -5); text = `SEV-1: checkout errors are climbing. Inspect the metrics before touching anything.${s.teamSpirit < 40 ? ' Low team spirit cost 30 seconds of coordination time.' : ''}`; tone = 'bad'; break;
     case 'diagnose': s.incident = 'diagnosed'; effect(s, { energy: -6, stress: 5 }); text = 'Release 4.2 exhausted the connection pool. Previous release is healthy. Roll back and verify.'; break;
     case 'recover': s.incident = 'resolved'; complete(s, 'hero'); effect(s, { reputation: 25, influence: 10, stress: -18, heat: -15 }); market(s, 9.4); s.credits += 75; s.mining = false; text = 'ALL SYSTEMS NOMINAL. You restored checkout and credited the team. The best hero leaves a runbook. +25 reputation.'; break;
     case 'reboot': s.incident = 'active'; s.incidentRemaining = Math.max(10, s.incidentRemaining - 25); effect(s, { stress: 12, heat: 8 }); market(s, -2.5); tone = 'bad'; text = 'The restart added a cold-cache spike. You lost 25 seconds. Diagnose the actual fault.'; break;
@@ -259,9 +272,10 @@ export function tick(s: GameState, dt: number, moving: boolean, sprinting: boole
   dt = clamp(dt, 0, 0.25);
   s.elapsed += dt;
   s.time = Math.min(23 * 60 + 59, s.time + dt * 0.8);
-  s.energy = clamp(s.energy - dt * (sprinting ? 0.42 : moving ? 0.055 : 0.025));
+  s.energy = clamp(s.energy - dt * (sprinting ? 0.42 : moving ? 0.055 : 0.025) * (1 + s.burnout / 100));
   s.bladder = clamp(s.bladder + dt * 0.085);
-  s.stress = clamp(s.stress + dt * (s.bladder > 85 ? 0.18 : s.time > 1080 ? 0.055 : 0.007));
+  s.stress = clamp(s.stress + dt * ((s.bladder > 85 ? 0.18 : s.time > 1080 ? 0.055 : 0.007) + s.burnout * 0.0008));
+  if (s.burnout >= 60) s.happiness = clamp(s.happiness - dt * 0.02);
   s.idleTime = moving || s.hidden ? 0 : s.idleTime + dt;
   if (s.hidden && moving) { s.hidden = false; s.hiddenTime = 0; }
   if (s.hidden) {
@@ -269,10 +283,10 @@ export function tick(s: GameState, dt: number, moving: boolean, sprinting: boole
     s.heat = clamp(s.heat - dt * 1.2);
     if (s.hiddenTime >= 10 && !s.completed.includes('hide')) {
       complete(s, 'hide'); effect(s, { heat: -20, stress: -10 });
-      events.push({ text: 'OFF THE RADAR. Ten seconds of glorious unavailability. Hide-and-seek complete.', tone: 'good' });
+      events.push({ text: s.workplace === 'home' ? 'FOCUS PROTECTED. Ten seconds without a ping. Your do-not-disturb block is complete.' : 'OFF THE RADAR. Ten seconds of glorious unavailability. Hide-and-seek complete.', tone: 'good' });
     }
   } else {
-    s.heat = clamp(s.heat + dt * (watched && (sprinting || s.idleTime > 12) ? 2.6 : -0.12));
+    s.heat = clamp(s.heat + dt * (s.workplace === 'office' && watched && (sprinting || s.idleTime > 12) ? 2.6 : -0.12));
   }
   if (s.mining) { s.credits += dt * 0.6; s.heat = clamp(s.heat + dt * 0.65); }
   if (s.heat >= 90 && !s.pip) {
@@ -300,11 +314,14 @@ export function dailyScore(s: GameState) {
   return Math.round(s.completed.length * 150 + s.reputation * 4 + s.influence * 2 - s.heat * 2 + s.energy);
 }
 export function nextDay(s: GameState) {
-  s.lastDayScore = dailyScore(s); s.day++; s.time = 540;
-  s.energy = 90; s.stress = clamp(s.stress - 35); s.bladder = 10; s.heat = clamp(s.heat - 35);
+  const workplace = nextWorkplace(s);
+  s.lastDayScore = dailyScore(s); settleWorkday(s); s.day++; s.time = 540;
+  s.workplace = workplace; s.nextWorkplace = null;
+  s.energy = 90 - s.burnout * 0.4; s.stress = clamp(s.stress - 35); s.bladder = 10; s.heat = clamp(s.heat - 35);
   s.completed = []; s.reviewed = false; s.hidden = false; s.hiddenTime = 0; s.idleTime = 0;
   s.incident = 'stable'; s.incidentRemaining = 150; s.pip = 0; s.pipWork = 0;
   s.cooldowns = {}; s.mining = false; s.reports = {}; s.reviewScores = {}; s.flags = [];
+  beginWorkday(s);
 }
 
 export function performanceLabel(s: GameState) {

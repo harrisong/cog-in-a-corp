@@ -1,3 +1,5 @@
+import type { Workplace } from './work-life';
+
 export const ROLES = {
   ic: { name: 'Individual contributor', short: 'IC · L4', title: 'Build things. Take the blame.', influence: 18, salary: 145 },
   middle: { name: 'Middle manager', short: 'Manager · L6', title: 'Your calendar is the final boss.', influence: 38, salary: 205 },
@@ -38,6 +40,20 @@ export const STATIONS: Station[] = [
   { id: 'rooftop', name: 'Off the record lounge', subtitle: 'Networking, with plausible deniability.', x: -18.7, z: -2, color: '#f6a6bd', marker: '10' },
 ];
 
+export const HOME_STATIONS: Station[] = [
+  { id: 'desk', name: 'Home workstation', subtitle: 'The commute is six steps. The backlog is unchanged.', x: -7, z: -5, color: '#b7f4d0', marker: '01' },
+  { id: 'meeting', name: 'Video-call nook', subtitle: 'You are on mute. Your calendar is not.', x: 0, z: -6, color: '#bac2ff', marker: '02' },
+  { id: 'cafe', name: 'Your own kitchen', subtitle: 'Leftovers, with an optional virtual lunch table.', x: 8, z: -5, color: '#f6c76e', marker: '03' },
+  { id: 'pod', name: 'Sofa & focus time', subtitle: 'Protect a focus block. Remember to actually disconnect.', x: -8, z: 3, color: '#b7f4d0', marker: '04' },
+  { id: 'server', name: 'Remote incident console', subtitle: 'Same production. Different slippers.', x: 3, z: -1, color: '#ff936f', marker: '05' },
+  { id: 'hr', name: 'People portal', subtitle: 'Boundaries are still worth putting in writing.', x: 8, z: 3, color: '#bac2ff', marker: '06' },
+  { id: 'executive', name: 'Review packet corner', subtitle: 'Your work should travel better than your webcam.', x: -2, z: -1, color: '#f6c76e', marker: '07' },
+  { id: 'bathroom', name: 'Your bathroom', subtitle: 'No badge required. A genuine perk.', x: 10, z: 8, color: '#a6d9ed', marker: '08' },
+  { id: 'exit', name: 'Close the laptop', subtitle: 'Clock out, plan tomorrow, and have an evening.', x: 1, z: 9, color: '#b7f4d0', marker: '09' },
+  { id: 'rooftop', name: 'Balcony call', subtitle: 'A conversation that is not about delivery dates.', x: -7, z: 9, color: '#f6a6bd', marker: '10' },
+];
+export const stationsFor = (workplace: Workplace = 'office') => workplace === 'home' ? HOME_STATIONS : STATIONS;
+
 export interface Colleague {
   id: string;
   name: string;
@@ -68,6 +84,19 @@ export const MISSIONS = [
 ] as const;
 export type MissionId = typeof MISSIONS[number]['id'];
 
+export function missionsFor(workplace: Workplace = 'office') {
+  if (workplace === 'office') return MISSIONS;
+  const home = {
+    ship: { text: 'Review and ship the patch from your home workstation.' },
+    meeting: { title: 'Survive the video alignment', text: 'Bring evidence to the video-call nook. A team check-in can rebuild connection.' },
+    clan: { title: 'Keep a seat at the lunch table', text: 'Join a virtual lunch clan from your kitchen.' },
+    hide: { title: 'Protect a focus block', text: 'Set do-not-disturb at the sofa and stay still for 10 seconds.' },
+    hero: { text: 'Use the remote incident console to diagnose and recover checkout.' },
+    review: { text: 'Present your impact or calibrate reports at the review packet corner.' },
+  };
+  return MISSIONS.map(mission => ({ ...mission, ...home[mission.id] }));
+}
+
 export const FEED = [
   { author: 'anonymous_cog', text: 'The wellness benefit is a meditation app. The stress benefit is everything else.', tag: 'WELLBEING' },
   { author: 'lgtm_probably', text: 'AI wrote 800 lines. I wrote “why?” We both got counted as productive.', tag: 'ENGINEERING' },
@@ -77,4 +106,6 @@ export const FEED = [
   { author: 'no_free_lunch', text: 'Dinner is free after 6. So is the sunset, but I haven’t seen it.', tag: 'PERKS' },
   { author: 'scope_creep', text: 'The project got cancelled. The deadline survived.', tag: 'STRATEGY' },
   { author: 'oncall_ghost', text: 'We renamed the outage “an unplanned learning opportunity.”', tag: 'ON CALL' },
+  { author: 'commute_deleted', text: 'Saved 90 minutes working from home. Spent 30 proving I was working from home.', tag: 'HYBRID' },
+  { author: 'sofa_engineer', text: 'My home office has an excellent commute and a deeply unclear closing time.', tag: 'WFH' },
 ];

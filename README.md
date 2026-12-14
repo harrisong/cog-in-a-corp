@@ -60,12 +60,35 @@ Saves belong to the browser origin. Local-development saves and the public GitHu
 | Right mouse drag | Orbit camera |
 | Mouse wheel | Zoom |
 | J | Mission journal |
+| B / calendar button | Work-life planner: office, WFH, hybrid, next-day override |
 | M | Office map |
 | Tab / character button | Names, portraits, appearance, role switching |
 | H | Help |
 | Escape | Pause / close current dialog |
 
-Dialogs and background tabs pause simulation timers. Progress is saved locally every five seconds and after important choices. Resume starts at the lobby; daily progress and career state persist. Character portraits are center-cropped to 128×128 and stored locally.
+Dialogs and background tabs pause simulation timers. Progress is saved locally every five seconds and after important choices. Resume starts at the entrance of your current workplace; daily progress and career state persist. Character portraits are center-cropped to 128×128 and stored locally.
+
+## Work from home & hybrid weeks
+
+Choose **Office**, **Work from home**, or **Hybrid** when creating your badge. Press **B** during a shift to plan future days, or change the next-shift plan from the day-end review.
+
+- **Office:** the original explorable campus, physical manager patrols, café perks, and face-to-face connections.
+- **WFH:** a separate explorable apartment with a home workstation, video-call nook, kitchen, sofa, remote incident console, people portal, review corner, bathroom, and balcony. All six stories remain playable, and coworkers can be called from the video-call nook.
+- **Hybrid:** office Monday/Wednesday/Friday, home Tuesday/Thursday, repeating every five workdays. A one-day override lets you take an extra WFH day or go into the office without replacing the recurring schedule.
+
+### The short-term win and the long-term cost
+
+Home days start with **210 personal minutes instead of 120**, **+10 happiness**, and **−8 stress**. Short remote runs add a little boundary fatigue. From the **third consecutive WFH day**, or **four home days in the latest five shifts**, burnout grows faster and happiness, team trust, and team spirit begin to fall at clock-out. Office days reduce burnout and rebuild team connection.
+
+These are Monolith's fictional balance rules. They create a strategic tradeoff across multiple shifts:
+
+- Burnout lowers next-day energy, increases energy drain, and adds stress. At 60+ it also slowly drains happiness during play.
+- Below 40 team trust, shipping earns 12 reputation instead of 18.
+- Below 40 team spirit, an evidence-based meeting earns 6 influence instead of 12, and incident drills lose 30 seconds of coordination time.
+- Spend 30 personal minutes on a **team check-in** (+3 trust, +4 spirit), 30 on a **shutdown boundary** (−4 burnout at clock-out), or 60 on **personal time** (+8 happiness, −3 burnout, −8 stress). Each can be used once per shift.
+- Staying until 18:00 or later adds burnout and a happiness cost when you clock out.
+
+The HUD and planner show all five work-life metrics. The planner and debrief preview the pending clock-out consequences. Schedule edits affect the next shift; reopening menus or reloading never reapplies today's bonus. Older saves migrate to an office schedule while retaining their career progress.
 
 ## The first shift
 
@@ -95,6 +118,9 @@ src/
   data.ts              Locations, characters, roles, missions, fictional posts
   simulation.ts        Pure state, timers, consequences, availability, saves
   simulation.test.ts   Meaningful gameplay-system tests
+  work-life.ts         Schedules, WFH history, fatigue, connection, daily effects
+  work-life.test.ts    Multi-day balance, recovery, migration, and anti-farming tests
+  work-life.css        Work-life HUD and calendar planner
   world.ts             Three.js environment, movement, collision, patrols, map
   main.ts              UI, interactions, input, persistence, game loop
   audio.ts             Original procedural music
@@ -108,14 +134,14 @@ docs/
 
 ### Browser integration check
 
-With the development server running on port 5174:
+The browser check starts and stops its own local Vite server:
 
 ```bash
 npx playwright install chromium
-node scripts/browser-check.mjs
+npm run test:browser
 ```
 
-The browser script checks movement, all six objectives, timed-menu pausing, role switching, management decisions, daily rollover, persistence, and narrow-screen layout. It writes screenshots to `artifacts/`.
+The browser script checks both 3D environments, all six objectives in each, furniture reachability, timed-menu pausing, role switching, management decisions, hybrid scheduling, one-day overrides, recovery actions, remote calls, persistence, and narrow-screen layout. It writes screenshots to `artifacts/`. Set `BASE_URL` to use an existing development server instead.
 
 For level design, `?debug=1` in development exposes `window.__COG__` with read-only snapshots, render statistics, collider data, and a warp helper. This hook is removed from production builds. The integration check uses warps between rooms while separately checking keyboard movement and room interaction accessibility.
 
