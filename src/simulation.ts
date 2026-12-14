@@ -1,0 +1,316 @@
+import { CAMPUSES, COLLEAGUES, ROLES, type Campus, type MissionId, type Role, type StationId } from './data';
+
+export const SAVE_KEY = 'cog-in-a-corp-v1';
+export interface GameState {
+  version: 1;
+  name: string;
+  role: Role;
+  campus: Campus;
+  day: number;
+  time: number;
+  energy: number;
+  stress: number;
+  bladder: number;
+  heat: number;
+  reputation: number;
+  influence: number;
+  stock: number;
+  stockHistory: number[];
+  credits: number;
+  clan: string;
+  completed: MissionId[];
+  reviewed: boolean;
+  incident: 'stable' | 'active' | 'diagnosed' | 'resolved';
+  incidentRemaining: number;
+  pip: number;
+  pipWork: number;
+  hidden: boolean;
+  hiddenTime: number;
+  idleTime: number;
+  elapsed: number;
+  relationships: Record<string, number>;
+  names: Record<string, string>;
+  faces: Record<string, string>;
+  playerColor: string;
+  playerSkin: string;
+  cooldowns: Record<string, number>;
+  lastResult: string;
+  lastDayScore: number;
+  company: string;
+  mining: boolean;
+  score: number;
+  reports: Record<string, 'promoted' | 'laid-off' | 'coached' | 'reviewed'>;
+  reviewScores: Record<string, number>;
+  flags: string[];
+}
+export interface Outcome { text: string; tone: 'good' | 'bad' | 'info'; }
+export interface Action { id: string; label: string; description: string; disabled?: boolean; tag?: string; }
+export const clamp = (n: number, min = 0, max = 100) => Math.max(min, Math.min(max, n));
+
+export function newGame(name: string, role: Role, campus: Campus): GameState {
+  return {
+    version: 1, name: name.trim().slice(0, 24) || 'New hire', role, campus,
+    day: 1, time: 9 * 60, energy: 88, stress: 18, bladder: 12, heat: 0,
+    reputation: 36, influence: ROLES[role].influence, stock: 142.8,
+    stockHistory: [138, 139.5, 138.8, 141, 140.5, 142.8], credits: 0,
+    clan: '', completed: [], reviewed: false, incident: 'stable', incidentRemaining: 150,
+    pip: 0, pipWork: 0, hidden: false, hiddenTime: 0, idleTime: 0, elapsed: 0,
+    relationships: Object.fromEntries(COLLEAGUES.map(c => [c.id, 50])), names: {}, faces: {},
+    playerColor: '#b7f4d0', playerSkin: '#c58f6b', cooldowns: {},
+    lastResult: 'Your badge works. A promising start.', lastDayScore: 0,
+    company: 'Monolith', mining: false, score: 0, reports: {}, reviewScores: {}, flags: [],
+  };
+}
+
+export function loadGame(raw: string | null): GameState | null {
+  try {
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || s.version !== 1 || typeof s.name !== 'string' || !Object.hasOwn(ROLES, s.role) || !Object.hasOwn(CAMPUSES, s.campus)) return null;
+    const base = newGame(s.name, s.role, s.campus);
+    for (const [key, value] of Object.entries(base)) {
+      if (s[key] === undefined) continue;
+      if (typeof value === 'number' && (typeof s[key] !== 'number' || !Number.isFinite(s[key]))) return null;
+      if (typeof value === 'boolean' && typeof s[key] !== 'boolean') return null;
+      if (typeof value === 'string' && typeof s[key] !== 'string') return null;
+    }
+    if (!Array.isArray(s.completed) || !s.completed.every((id: unknown) => ['ship', 'meeting', 'clan', 'hide', 'hero', 'review'].includes(id as string))) return null;
+    if (!Array.isArray(s.stockHistory) || !s.stockHistory.length || !s.stockHistory.every((n: unknown) => typeof n === 'number' && Number.isFinite(n))) return null;
+    if (s.flags !== undefined && (!Array.isArray(s.flags) || !s.flags.every((f: unknown) => typeof f === 'string'))) return null;
+    for (const key of ['relationships', 'names', 'faces', 'cooldowns', 'reports', 'reviewScores']) {
+      if (s[key] === undefined) continue;
+      if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) return null;
+      const numeric = ['relationships', 'cooldowns', 'reviewScores'].includes(key);
+      if (!Object.values(s[key]).every(v => numeric ? typeof v === 'number' && Number.isFinite(v) : typeof v === 'string')) return null;
+    }
+    if (!['stable', 'active', 'diagnosed', 'resolved'].includes(s.incident)) return null;
+    for (const key of ['playerColor', 'playerSkin']) if (s[key] && !/^#[0-9a-f]{6}$/i.test(s[key])) return null;
+    const restored = { ...base, ...s, relationships: { ...base.relationships, ...s.relationships }, hidden: false, hiddenTime: 0 };
+    for (const key of ['energy', 'stress', 'bladder', 'heat', 'reputation', 'influence'] as const) restored[key] = clamp(restored[key]);
+    restored.completed = [...new Set(restored.completed)];
+    restored.day = Math.max(1, Math.floor(restored.day));
+    return restored;
+  } catch { return null; }
+}
+
+function complete(s: GameState, mission: MissionId) {
+  if (!s.completed.includes(mission)) { s.completed.push(mission); s.score += 150; }
+}
+function market(s: GameState, change: number) {
+  s.stock = Math.max(10, Math.round((s.stock + change) * 100) / 100);
+  s.stockHistory.push(s.stock);
+  s.stockHistory = s.stockHistory.slice(-24);
+}
+function effect(s: GameState, values: Partial<Pick<GameState, 'energy' | 'stress' | 'bladder' | 'heat' | 'reputation' | 'influence'>>) {
+  for (const [key, value] of Object.entries(values)) {
+    const k = key as keyof typeof values;
+    s[k] = clamp(s[k] + value!);
+  }
+}
+const act = (id: string, label: string, description: string, tag?: string, disabled = false): Action => ({ id, label, description, tag, disabled });
+
+export function actionsFor(s: GameState, target: StationId | string): Action[] {
+  const done = (id: MissionId) => s.completed.includes(id);
+  const cooling = (id: string) => (s.cooldowns[id] ?? 0) > s.elapsed;
+  switch (target) {
+    case 'desk': return [
+      act('review-patch', 'Review the AI-generated patch', 'The cache key ignores the customer ID. What could go wrong?', s.reviewed ? 'REVIEWED' : 'CODE REVIEW', s.reviewed),
+      act('ship', 'Ship a tested fix', 'Real work. Measurable impact. Suspiciously few slides.', '+18 REP', !s.reviewed || done('ship')),
+      act('slop', 'Approve all 800 generated lines', 'Fast delivery. Slow consequences. Skips the actual review.', '+HEAT', done('ship') || cooling('slop')),
+      act('pip-work', 'Document your PIP deliverable', 'Write evidence, request feedback, and close a measurable task.', s.pip ? `${s.pipWork}/3 DONE` : 'PIP ONLY', !s.pip || cooling('pip-work')),
+      act('idle', 'Set status to “deep work”', 'Take a breather. Managers may interpret the silence creatively.', '+ENERGY', cooling('idle')),
+    ];
+    case 'meeting': return [
+      act('meeting-evidence', 'Bring evidence and a smaller scope', 'Weekly ops: propose a rollback, an owner, and a realistic deadline.', '+12 INFLUENCE', done('meeting')),
+      act('meeting-buzz', '“Let’s leverage an AI-first north star”', 'The VP nods. The engineer quietly opens another job board.', '+INFLUENCE', done('meeting')),
+      act('meeting-blame', 'Make it someone else’s action item', 'You escape a task. Your teammates remember.', '+HEAT', done('meeting')),
+    ];
+    case 'cafe': return [
+      act('clan-noodle', `Join the builders · ${CAMPUSES[s.campus].food}`, 'Engineers trading debugging stories. +energy, +peer trust.', 'BUILDERS', done('clan')),
+      act('clan-salad', 'Join the networkers · salad bowls', 'Everyone knows someone on the promotion committee.', 'NETWORKERS', done('clan')),
+      act('clan-coffee', 'Join the night owls · coffee & toast', 'Your incident-response people. Coffee has a bathroom cost.', 'NIGHT OWLS', done('clan')),
+      act('coffee', 'One more coffee', 'Borrow some energy from your future self.', '+16 ENERGY', cooling('coffee')),
+      act('overtime', 'Claim the free overtime dinner', `Available after ${CAMPUSES[s.campus].mealHour}:00. Stay late, eat free, burn out a little.`, 'GOLDEN HANDCUFFS', s.time < CAMPUSES[s.campus].mealHour * 60 || cooling('overtime')),
+    ];
+    case 'pod': return [
+      act('hide', s.hidden ? 'Leave the focus pod' : 'Become temporarily unavailable', 'Hide here for 10 seconds. Stay put; walking breaks cover.', 'STEALTH'),
+      act('rest', 'Take a real, unproductive break', 'An audacious investment in being a person.', '+24 ENERGY', cooling('rest')),
+    ];
+    case 'server': return [
+      act('incident-start', 'Start the hero-mode incident drill', 'A bad deploy is taking checkout down. You have 150 seconds.', 'SEV-1', s.incident !== 'stable'),
+      act('diagnose', 'Inspect metrics and isolate the bad deploy', 'The error rate jumped at release 4.2. Establish the cause first.', 'STEP 01', s.incident !== 'active'),
+      act('recover', 'Roll back, verify, and credit the team', 'Restore service. Put the fix in a blameless postmortem.', '+25 REP', s.incident !== 'diagnosed'),
+      act('reboot', 'Restart everything and hope', 'A dramatic gesture is not a recovery plan.', 'RISKY', !['active', 'diagnosed'].includes(s.incident)),
+      act('mine', s.mining ? 'Stop the unauthorized crypto job' : 'Run an unauthorized crypto job', 'A fictional side hustle: credits accumulate, as do audit flags.', s.mining ? 'STOP JOB' : '+CREDITS'),
+    ];
+    case 'hr': return [
+      act('hr-report', 'Report micromanagement with evidence', 'Specific dates and documented patterns beat office rumors.', '−HEAT', cooling('hr-report')),
+      act('hr-support', 'Request a sustainable workload', 'Set a boundary. No leadership principle replaces sleep.', '−18 STRESS', cooling('hr-support')),
+      act('pip-start', 'Try the PIP survival challenge', 'Complete three documented deliverables before 180 seconds expire.', 'CHALLENGE', !!s.pip || s.flags.includes('pip-complete')),
+    ];
+    case 'executive': return s.role === 'ic' ? [
+      act('review-self', 'Present your impact, not your hours', 'A review packet with shipped work and peer feedback.', '+12 REP', done('review') || !done('ship')),
+      act('review-flatter', 'Recite the leadership principles', '“Be frugal. Think enormous. Disagree, then calendar.”', '+INFLUENCE', done('review')),
+    ] : [
+      act('review-team', 'Calibrate your reports with evidence', 'Rate impact, collaboration, and delivery. No forced bottom bucket.', '+TRUST', done('review')),
+      act('promote', 'Promote Alex for demonstrated impact', 'Spend 15 influence to reward the teammate doing the work.', '+TEAM TRUST', s.influence < 15 || ['promoted', 'laid-off'].includes(s.reports.alex)),
+      act('layoff', 'Cut headcount to hit the margin target', 'Short-term stock gain. Reputation, capacity, and trust take a hit.', '+STOCK / −TRUST', ['promoted', 'laid-off'].includes(s.reports.alex)),
+      act('raise', 'Fund a team pay increase', 'A little less margin. A lot less attrition.', 'VP / CEO', !['ceo', 'vp'].includes(s.role) || cooling('raise')),
+    ];
+    case 'bathroom': return [act('bathroom', 'Take care of actual business', 'An essential dependency. Finally, a private meeting.', 'RESET URGENCY', cooling('bathroom'))];
+    case 'rooftop': return [
+      act('network', 'Have an off-the-record conversation', 'A warm connection outside the org chart. Keep it mutual.', '+TRUST', cooling('network')),
+      act('jump', '跳槽 · Take a competitor’s offer', 'Requires 65 reputation. New company, fresh day, +200 credits.', 'CAREER MOVE', s.reputation < 65),
+      act('leak', 'Sell a fictional corporate secret', 'A story-only choice: immediate money, audit heat, lost trust.', '+120 CREDITS', cooling('leak')),
+    ];
+    case 'exit': return [act('end-day', 'Clock out & see your day in review', 'Bank your progress. The office will survive without you.', 'END SHIFT')];
+    default: {
+      if (!COLLEAGUES.some(c => c.id === target)) return [];
+      const unavailable = s.reports[target] === 'laid-off';
+      return [
+        act(`talk:${target}`, 'Ask how they’re actually doing', 'A small conversation that is not a status update.', '+TRUST', unavailable || cooling(`talk:${target}`)),
+        act(`gossip:${target}`, 'Trade a little office gossip', 'Learn the unofficial org chart. Someone might hear.', '+INFLUENCE', unavailable || cooling(`gossip:${target}`)),
+        act(`smirk:${target}`, 'Deploy the passive-aggressive smirk', 'Zero words. Surprisingly high communication overhead.', '+HEAT', unavailable || cooling(`smirk:${target}`)),
+      ];
+    }
+  }
+}
+
+export function applyAction(s: GameState, target: string, action: string, ratings?: Record<string, number>): Outcome {
+  const available = actionsFor(s, target).find(a => a.id === action);
+  if (!available || available.disabled) return { text: 'That action is not available yet.', tone: 'info' };
+  let text = '', tone: Outcome['tone'] = 'good';
+  const cooldown = (seconds = 40) => { s.cooldowns[action] = s.elapsed + seconds; };
+  switch (action) {
+    case 'review-patch': s.reviewed = true; effect(s, { energy: -5, stress: 3 }); text = 'Caught it: the cache leaked results across accounts. You added a tenant-scoped key and a regression check.'; break;
+    case 'ship': complete(s, 'ship'); effect(s, { reputation: 18, energy: -8, heat: -8 }); market(s, 3.7); s.credits += 40; text = 'A tested patch is live. Customers notice nothing. That is the achievement. +18 reputation, +40 credits.'; break;
+    case 'slop': effect(s, { heat: 22, reputation: -8, stress: 12 }); s.incident = 'active'; s.incidentRemaining = 150; market(s, -6); cooldown(); tone = 'bad'; text = 'The AI patch broke checkout. Production is paging. You can still fix this—head to the server room.'; break;
+    case 'pip-work': s.pipWork++; effect(s, { energy: -7, reputation: 4 }); cooldown(20); text = `PIP evidence ${s.pipWork}/3 documented. Clear scope, real result, written feedback.`; if (s.pipWork >= 3) { s.pip = 0; s.flags.push('pip-complete'); effect(s, { reputation: 12, heat: -25 }); s.score += 200; text = 'PIP completed. Three documented outcomes beat a vague narrative. +12 reputation. You get to write the next chapter.'; } break;
+    case 'idle': effect(s, { energy: 10, heat: 7, stress: -6 }); cooldown(); text = 'Your status is deep work. Your actual work is looking out the window. Energy restored; optics slightly worse.'; break;
+    case 'meeting-evidence': complete(s, 'meeting'); effect(s, { influence: 12, stress: -6, energy: -6 }); text = 'You brought a decision instead of another meeting. Scope reduced. Owner assigned. Twelve people get an hour back.'; break;
+    case 'meeting-buzz': complete(s, 'meeting'); effect(s, { influence: 8, reputation: -4, stress: 8 }); text = 'Leadership loved the north star. Nobody can find it on the roadmap. +8 influence, −4 reputation.'; tone = 'info'; break;
+    case 'meeting-blame': complete(s, 'meeting'); effect(s, { heat: 10, reputation: -8, stress: -3 }); s.relationships.alex = clamp(s.relationships.alex - 20); text = 'The action item belongs to Alex now. So does a very clear memory of this meeting.'; tone = 'bad'; break;
+    case 'clan-noodle': case 'clan-salad': case 'clan-coffee': {
+      s.clan = action === 'clan-noodle' ? 'Builders' : action === 'clan-salad' ? 'Networkers' : 'Night owls';
+      complete(s, 'clan'); effect(s, { energy: 25, stress: -10, influence: s.clan === 'Networkers' ? 10 : 3, bladder: s.clan === 'Night owls' ? 22 : 10 });
+      s.relationships[s.clan === 'Builders' ? 'alex' : s.clan === 'Networkers' ? 'jules' : 'sam'] += 15;
+      text = `You found the ${s.clan}. Lunch becomes an alliance. ${s.clan === 'Night owls' ? 'Incident response gets 30 extra seconds.' : s.clan === 'Builders' ? 'Alex can vouch for your work.' : 'Your next review has a friendly face.'}`;
+      if (s.clan === 'Night owls') s.incidentRemaining += 30;
+      break;
+    }
+    case 'coffee': effect(s, { energy: 16, bladder: 24, stress: 3 }); cooldown(); text = 'One more coffee. +16 energy. Your bladder would like to schedule a follow-up.'; break;
+    case 'overtime': effect(s, { energy: 25, stress: 15 }); s.credits += 15; cooldown(150); text = 'Free dinner, paid for with an evening. +25 energy, +15 stress. The retention dashboard glows.'; break;
+    case 'hide': s.hidden = !s.hidden; s.hiddenTime = 0; text = s.hidden ? 'Focus pod occupied. Stay still for 10 seconds. Even your status dot deserves a break.' : 'Back in circulation. Try to look intentionally busy.'; break;
+    case 'rest': effect(s, { energy: 24, stress: -20, heat: 2 }); cooldown(60); text = 'For a minute, you are a person instead of a resource. +24 energy, −20 stress.'; break;
+    case 'incident-start': s.incident = 'active'; s.incidentRemaining = s.clan === 'Night owls' ? 180 : 150; effect(s, { stress: 10 }); market(s, -5); text = 'SEV-1: checkout errors are climbing. Inspect the metrics before touching anything.'; tone = 'bad'; break;
+    case 'diagnose': s.incident = 'diagnosed'; effect(s, { energy: -6, stress: 5 }); text = 'Release 4.2 exhausted the connection pool. Previous release is healthy. Roll back and verify.'; break;
+    case 'recover': s.incident = 'resolved'; complete(s, 'hero'); effect(s, { reputation: 25, influence: 10, stress: -18, heat: -15 }); market(s, 9.4); s.credits += 75; s.mining = false; text = 'ALL SYSTEMS NOMINAL. You restored checkout and credited the team. The best hero leaves a runbook. +25 reputation.'; break;
+    case 'reboot': s.incident = 'active'; s.incidentRemaining = Math.max(10, s.incidentRemaining - 25); effect(s, { stress: 12, heat: 8 }); market(s, -2.5); tone = 'bad'; text = 'The restart added a cold-cache spike. You lost 25 seconds. Diagnose the actual fault.'; break;
+    case 'mine': s.mining = !s.mining; effect(s, { heat: s.mining ? 12 : -3 }); text = s.mining ? 'Fictional mining job started. Credits trickle in. The compute audit is watching.' : 'Mining job stopped. The utilization graph is still in the audit log.'; tone = 'info'; break;
+    case 'hr-report': effect(s, { heat: -20, influence: 4 }); cooldown(90); text = 'Your documented report has an owner and a follow-up date. A paper trail is less dramatic, more useful.'; break;
+    case 'hr-support': effect(s, { stress: -18, energy: 5 }); cooldown(60); text = 'A workload boundary is agreed in writing. “Resilience” is not a staffing strategy.'; break;
+    case 'pip-start': s.pip = 180; s.pipWork = 0; text = 'PIP challenge started: three deliverables, 180 seconds. Visit your workstation. Each task has a 20-second feedback cycle.'; tone = 'info'; break;
+    case 'review-self': complete(s, 'review'); effect(s, { reputation: 12, influence: 8 }); text = 'Your impact packet connects shipped work to customer outcomes. Promotion-ready is now a documented argument.'; break;
+    case 'review-flatter': complete(s, 'review'); effect(s, { influence: 6, stress: 5 }); text = 'Beautiful recitation. Your review says “strong cultural vocabulary; impact still developing.”'; tone = 'info'; break;
+    case 'review-team': {
+      complete(s, 'review');
+      let discrepancy = 0;
+      const evidence: Record<string, number> = { alex: 5, sam: 4, jules: 4 };
+      const summaries: string[] = [];
+      for (const [id, expected] of Object.entries(evidence)) {
+        if (s.reports[id] === 'laid-off') continue;
+        const input = ratings?.[id];
+        const rating = typeof input === 'number' && Number.isFinite(input) ? Math.round(clamp(input, 1, 5)) : expected;
+        s.reviewScores[id] = rating;
+        if (s.reports[id] !== 'promoted') s.reports[id] = 'reviewed';
+        const difference = Math.abs(rating - expected);
+        discrepancy += difference;
+        s.relationships[id] = clamp(s.relationships[id] + (difference === 0 ? 15 : -difference * 7));
+        summaries.push(`${s.names[id] || COLLEAGUES.find(c => c.id === id)!.name}: ${rating}/5`);
+      }
+      effect(s, { reputation: discrepancy <= 1 ? 12 : -Math.min(15, discrepancy * 3), influence: 8 });
+      text = `${summaries.join('. ')}. ${discrepancy <= 1 ? 'Ratings follow the evidence. Your team trusts the process.' : 'The ratings conflict with the evidence. Influence gained; credibility and team trust lost.'}`;
+      tone = discrepancy <= 1 ? 'good' : 'bad';
+      break;
+    }
+    case 'promote': s.reports.alex = 'promoted'; effect(s, { influence: -15, reputation: 10 }); s.relationships.alex = 95; market(s, 1); text = 'Alex is promoted. A real contributor gets real recognition. Team trust rises.'; break;
+    case 'layoff': s.reports.alex = 'laid-off'; effect(s, { reputation: -22, stress: 15 }); s.relationships.alex = 0; market(s, 5); text = 'Headcount reduced. The stock pops. Remaining staff inherit the work, and the silence.'; tone = 'bad'; break;
+    case 'raise': effect(s, { reputation: 15, influence: -8 }); market(s, -2); cooldown(240); text = 'Compensation increased. Short-term margin dipped; the team can see a future here.'; break;
+    case 'bathroom': s.bladder = 0; effect(s, { stress: -8 }); cooldown(15); text = 'Critical dependency resolved. No postmortem necessary.'; break;
+    case 'network': effect(s, { influence: 8, stress: -9 }); s.relationships.sam = clamp(s.relationships.sam + 10); cooldown(75); text = 'An honest conversation above the org chart. Sam shares a contact—and an extremely good playlist.'; break;
+    case 'jump': s.company = s.company === 'Monolith' ? 'Horizon Labs' : 'Monolith'; s.credits += 200; nextDay(s); text = `Welcome to ${s.company}. +200 signing credits. New badge, familiar acronyms. Your career progress carries over.`; break;
+    case 'leak': s.credits += 120; effect(s, { heat: 45, reputation: -25, stress: 20 }); market(s, -8); cooldown(300); tone = 'bad'; text = 'The fictional secret sold. +120 credits. The audit trail did too. +45 heat, −25 reputation. No actual data left this game.'; break;
+    case 'end-day': text = 'Shift complete.'; break;
+    default: {
+      const [type, id] = action.split(':');
+      const name = s.names[id] || COLLEAGUES.find(c => c.id === id)?.name || 'Your colleague';
+      cooldown(30);
+      if (type === 'talk') { s.relationships[id] = clamp(s.relationships[id] + 12); effect(s, { stress: -5, reputation: 2 }); text = `${name}: “Honestly? I just want to build something useful and get home on time.” +12 trust.`; }
+      if (type === 'gossip') { effect(s, { influence: 5, heat: 5 }); s.relationships[id] = clamp(s.relationships[id] + 3); text = `${name}: “The reorg has a codename. That’s how you know nobody knows what it is.” +5 influence, +5 heat.`; tone = 'info'; }
+      if (type === 'smirk') { effect(s, { heat: 8, stress: -3 }); s.relationships[id] = clamp(s.relationships[id] - 10); text = `${name} noticed. This interaction will somehow make it into peer feedback.`; tone = 'bad'; }
+    }
+  }
+  s.lastResult = text;
+  return { text, tone };
+}
+
+export function tick(s: GameState, dt: number, moving: boolean, sprinting: boolean, watched: boolean): Outcome[] {
+  const events: Outcome[] = [];
+  dt = clamp(dt, 0, 0.25);
+  s.elapsed += dt;
+  s.time = Math.min(23 * 60 + 59, s.time + dt * 0.8);
+  s.energy = clamp(s.energy - dt * (sprinting ? 0.42 : moving ? 0.055 : 0.025));
+  s.bladder = clamp(s.bladder + dt * 0.085);
+  s.stress = clamp(s.stress + dt * (s.bladder > 85 ? 0.18 : s.time > 1080 ? 0.055 : 0.007));
+  s.idleTime = moving || s.hidden ? 0 : s.idleTime + dt;
+  if (s.hidden && moving) { s.hidden = false; s.hiddenTime = 0; }
+  if (s.hidden) {
+    s.hiddenTime += dt;
+    s.heat = clamp(s.heat - dt * 1.2);
+    if (s.hiddenTime >= 10 && !s.completed.includes('hide')) {
+      complete(s, 'hide'); effect(s, { heat: -20, stress: -10 });
+      events.push({ text: 'OFF THE RADAR. Ten seconds of glorious unavailability. Hide-and-seek complete.', tone: 'good' });
+    }
+  } else {
+    s.heat = clamp(s.heat + dt * (watched && (sprinting || s.idleTime > 12) ? 2.6 : -0.12));
+  }
+  if (s.mining) { s.credits += dt * 0.6; s.heat = clamp(s.heat + dt * 0.65); }
+  if (s.heat >= 90 && !s.pip) {
+    s.pip = 180; s.pipWork = 0; s.heat = 60; s.mining = false;
+    events.push({ text: 'Your manager has started a PIP. Three documented workstation tasks in 180 seconds. You can recover.', tone: 'bad' });
+  }
+  if (s.pip > 0) {
+    s.pip = Math.max(0, s.pip - dt);
+    if (s.pip === 0) {
+      effect(s, { reputation: -15, influence: -10, heat: -25 }); s.credits = Math.max(0, s.credits - 40);
+      events.push({ text: 'PIP deadline missed. You transferred teams with a reputation penalty. A fresh start is still a start.', tone: 'bad' });
+    }
+  }
+  if (s.incident === 'active' || s.incident === 'diagnosed') {
+    s.incidentRemaining = Math.max(0, s.incidentRemaining - dt);
+    if (s.incidentRemaining === 0) {
+      s.incident = 'stable'; s.incidentRemaining = 150; effect(s, { reputation: -10, stress: 15 }); market(s, -8);
+      events.push({ text: 'The response team took over. −10 reputation. You can retry the incident drill in Production.', tone: 'bad' });
+    }
+  }
+  return events;
+}
+
+export function dailyScore(s: GameState) {
+  return Math.round(s.completed.length * 150 + s.reputation * 4 + s.influence * 2 - s.heat * 2 + s.energy);
+}
+export function nextDay(s: GameState) {
+  s.lastDayScore = dailyScore(s); s.day++; s.time = 540;
+  s.energy = 90; s.stress = clamp(s.stress - 35); s.bladder = 10; s.heat = clamp(s.heat - 35);
+  s.completed = []; s.reviewed = false; s.hidden = false; s.hiddenTime = 0; s.idleTime = 0;
+  s.incident = 'stable'; s.incidentRemaining = 150; s.pip = 0; s.pipWork = 0;
+  s.cooldowns = {}; s.mining = false; s.reports = {}; s.reviewScores = {}; s.flags = [];
+}
+
+export function performanceLabel(s: GameState) {
+  if (s.pip) return 'PIP · RECOVERY WINDOW';
+  if (s.reputation >= 80) return 'EXCEEDS EXPECTATIONS';
+  if (s.reputation >= 55) return 'STRONG CONTRIBUTOR';
+  if (s.reputation >= 30) return 'MEETS SOME EXPECTATIONS';
+  return 'NEEDS A BETTER NARRATIVE';
+}

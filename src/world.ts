@@ -1,0 +1,478 @@
+import * as THREE from 'three';
+import { COLLEAGUES, STATIONS } from './data';
+import type { GameState } from './simulation';
+
+type Collider = { x: number; z: number; w: number; d: number };
+type Person = { group: THREE.Group; legs: THREE.Group[]; arms: THREE.Group[]; head: THREE.Group; face: THREE.Mesh; shirt: THREE.MeshStandardMaterial; skin: THREE.MeshStandardMaterial };
+type NPC = Person & { id: string; home: THREE.Vector3; phase: number; manager: boolean; cone?: THREE.Mesh };
+const UP = new THREE.Vector3(0, 1, 0);
+
+export class OfficeWorld {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(43, 1, 0.1, 200);
+  readonly renderer: THREE.WebGLRenderer;
+  readonly player: Person;
+  readonly npcs: NPC[] = [];
+  readonly colliders: Collider[] = [];
+  readonly keys = new Set<string>();
+  readonly position = new THREE.Vector3(0, 0, 12);
+  private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+  private readonly cylinderGeometry = new THREE.CylinderGeometry(1, 1, 1, 16);
+  private readonly cameraTarget = new THREE.Vector3(0, 0, 0);
+  private readonly markers: { object: THREE.Group; id: string }[] = [];
+  private readonly lights: THREE.Mesh[] = [];
+  private readonly faceUrls = new Map<string, string>();
+  private cameraAngle = Math.PI / 4;
+  private cameraDistance = 52;
+  private desiredDistance = 29;
+  private drag = false;
+  private walkingTime = 0;
+  private incidentLight: THREE.PointLight;
+  private mapCtx: CanvasRenderingContext2D | null = null;
+  private mapCanvas: HTMLCanvasElement | null = null;
+  private ambientTime = 0;
+  private resizeObserver: ResizeObserver;
+
+  constructor(private container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.7));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.setClearColor('#a7bcc3');
+    this.renderer.domElement.setAttribute('aria-label', 'Interactive 3D office. Use WASD to move, E to interact, and right-drag to orbit.');
+    this.container.appendChild(this.renderer.domElement);
+    this.scene.fog = new THREE.Fog('#a7bcc3', 70, 155);
+    this.scene.add(new THREE.HemisphereLight('#eff7ff', '#819181', 2.6));
+    const sun = new THREE.DirectionalLight('#ffe2b6', 4.2);
+    sun.position.set(-18, 40, 15);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 36, bottom: -36, near: 1, far: 90 });
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.bias = -0.0002;
+    this.scene.add(sun);
+    const fill = new THREE.DirectionalLight('#c0e5ff', 1.4);
+    fill.position.set(20, 18, -20);
+    this.scene.add(fill);
+    this.buildOffice();
+    this.player = this.person('#b7f4d0', '#c58f6b');
+    this.player.group.position.copy(this.position);
+    this.scene.add(this.player.group);
+    const playerRing = new THREE.Mesh(new THREE.RingGeometry(0.53, 0.62, 40), new THREE.MeshBasicMaterial({ color: '#c2ffe0', transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    playerRing.rotation.x = -Math.PI / 2; playerRing.position.y = 0.025;
+    this.player.group.add(playerRing);
+    COLLEAGUES.forEach((c, i) => {
+      const p = this.person(c.color, c.skin);
+      p.group.position.set(c.x, 0, c.z);
+      const npc: NPC = { ...p, id: c.id, home: new THREE.Vector3(c.x, 0, c.z), phase: i * 1.4, manager: !!c.manager };
+      if (c.manager) {
+        const cone = new THREE.Mesh(new THREE.CircleGeometry(5.5, 32, -Math.PI / 3, Math.PI * 2 / 3), new THREE.MeshBasicMaterial({ color: '#ff9b6d', transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
+        cone.rotation.x = -Math.PI / 2;
+        cone.rotation.z = -Math.PI / 2;
+        cone.position.y = 0.04;
+        p.group.add(cone); npc.cone = cone;
+      }
+      this.scene.add(p.group); this.npcs.push(npc);
+    });
+    this.incidentLight = new THREE.PointLight('#ff553b', 0, 20);
+    this.incidentLight.position.set(19, 4, -12);
+    this.scene.add(this.incidentLight);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+    this.renderer.domElement.addEventListener('pointerdown', e => {
+      if (e.button === 2) { this.drag = true; this.renderer.domElement.setPointerCapture(e.pointerId); }
+    });
+    this.renderer.domElement.addEventListener('pointermove', e => { if (this.drag) this.cameraAngle -= e.movementX * 0.005; });
+    this.renderer.domElement.addEventListener('pointerup', () => { this.drag = false; });
+    this.renderer.domElement.addEventListener('lostpointercapture', () => { this.drag = false; });
+    this.renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); this.desiredDistance = THREE.MathUtils.clamp(this.desiredDistance + e.deltaY * 0.025, 18, 48); }, { passive: false });
+  }
+
+  private material(color: string, roughness = 0.75, metalness = 0) {
+    const key = color + roughness + metalness;
+    if (!this.materials.has(key)) this.materials.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+    return this.materials.get(key)!;
+  }
+  private box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, parent: THREE.Object3D = this.scene) {
+    const mesh = new THREE.Mesh<THREE.BoxGeometry, THREE.Material>(this.boxGeometry, this.material(color));
+    mesh.position.set(x, y, z); mesh.scale.set(w, h, d);
+    mesh.castShadow = h > 0.15; mesh.receiveShadow = true;
+    parent.add(mesh); return mesh;
+  }
+  private cylinder(x: number, y: number, z: number, radius: number, h: number, color: string, parent: THREE.Object3D = this.scene) {
+    const mesh = new THREE.Mesh(this.cylinderGeometry, this.material(color));
+    mesh.position.set(x, y, z); mesh.scale.set(radius, h, radius);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    parent.add(mesh); return mesh;
+  }
+  private solid(x: number, z: number, w: number, d: number) { this.colliders.push({ x, z, w, d }); }
+  private text(text: string, x: number, y: number, z: number, width: number, color = '#f1f5e9', background = '#263e42', floor = false) {
+    const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 160;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = background; ctx.fillRect(0, 0, 1024, 160);
+    ctx.fillStyle = color; ctx.font = 'bold 58px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 512, 82, 970);
+    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width * 160 / 1024), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, side: THREE.DoubleSide }));
+    mesh.position.set(x, y, z); if (floor) mesh.rotation.x = -Math.PI / 2;
+    this.scene.add(mesh); return mesh;
+  }
+
+  private plant(x: number, z: number, scale = 1) {
+    const group = new THREE.Group(); group.position.set(x, 0, z); group.scale.setScalar(scale);
+    this.cylinder(0, 0.38, 0, 0.44, 0.76, '#d9caba', group);
+    this.cylinder(0, 0.8, 0, 0.07, 1, '#6b5944', group);
+    for (let i = 0; i < 7; i++) {
+      const angle = i * 2.399;
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 7, 5), this.material(i % 2 ? '#598875' : '#7da085'));
+      leaf.position.set(Math.cos(angle) * 0.33, 1.2 + i * 0.14, Math.sin(angle) * 0.33);
+      leaf.scale.set(0.42, 0.65, 0.24); leaf.rotation.set(0.3, angle, 0.45); leaf.castShadow = true;
+      group.add(leaf);
+    }
+    this.scene.add(group); this.solid(x, z, 0.75 * scale, 0.75 * scale);
+  }
+  private chair(x: number, z: number, angle = 0, color = '#667f7d') {
+    const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = angle;
+    this.box(0, 0.55, 0, 0.72, 0.16, 0.72, color, group);
+    this.box(0, 1.01, -0.3, 0.72, 0.85, 0.13, color, group);
+    this.cylinder(0, 0.29, 0, 0.07, 0.5, '#394a4a', group);
+    this.box(0, 0.09, 0, 0.78, 0.08, 0.09, '#394a4a', group);
+    this.box(0, 0.09, 0, 0.09, 0.08, 0.78, '#394a4a', group);
+    this.scene.add(group);
+  }
+  private monitor(x: number, z: number, facing = 0) {
+    const g = new THREE.Group(); g.position.set(x, 1.15, z); g.rotation.y = facing;
+    this.box(0, 0.4, 0, 0.94, 0.64, 0.08, '#2e4046', g);
+    const screen = this.box(0, 0.4, 0.05, 0.83, 0.52, 0.02, '#244d56', g);
+    const mat = new THREE.MeshStandardMaterial({ color: '#315461', emissive: '#315461', emissiveIntensity: 0.3 });
+    screen.material = mat;
+    for (let i = 0; i < 5; i++) this.box(-0.1 + (i % 2) * 0.07, 0.54 - i * 0.075, 0.07, 0.3 + i % 3 * 0.1, 0.02, 0.01, i % 2 ? '#e6bd86' : '#8ad5bb', g);
+    this.box(0, 0.04, 0, 0.07, 0.23, 0.07, '#2e4046', g);
+    this.box(0, -0.06, 0, 0.4, 0.04, 0.25, '#2e4046', g);
+    this.box(0, -0.035, 0.48, 0.65, 0.035, 0.23, '#667a7d', g);
+    this.scene.add(g);
+  }
+  private desk(x: number, z: number) {
+    this.box(x, 1.08, z, 4.8, 0.15, 2.2, '#d5b991');
+    for (const side of [-1, 1]) {
+      this.box(x + side * 2.1, 0.53, z, 0.11, 1.1, 1.9, '#e1e4dd');
+      this.monitor(x + side * 1.18, z - 0.35);
+      this.chair(x + side * 1.18, z + 1.7, Math.PI);
+      this.cylinder(x + side * 1.18 + 0.58, 1.3, z + 0.3, 0.11, 0.3, side > 0 ? '#cf865e' : '#9ebcb4');
+      this.box(x + side * 1.18 - 0.6, 1.2, z + 0.3, 0.35, 0.04, 0.5, '#d9d7bb');
+    }
+    this.box(x, 1.35, z - 0.7, 4.6, 0.43, 0.08, '#9cae9e');
+    this.solid(x, z, 4.8, 2.2);
+  }
+  private glass(x: number, z: number, w: number, d: number, h = 3.5) {
+    const mesh = new THREE.Mesh(this.boxGeometry, new THREE.MeshPhysicalMaterial({ color: '#b6d6d5', roughness: 0.15, transparent: true, opacity: 0.15, depthWrite: false }));
+    mesh.position.set(x, h / 2, z); mesh.scale.set(w, h, d); this.scene.add(mesh);
+    this.box(x, 0.12, z, w + 0.02, 0.12, d + 0.02, '#5e7778');
+    this.box(x, h, z, w + 0.02, 0.08, d + 0.02, '#5e7778');
+    for (const side of [-1, 1]) this.box(x + (w > d ? side * w / 2 : 0), h / 2, z + (d > w ? side * d / 2 : 0), 0.08, h, 0.08, '#5e7778');
+    this.solid(x, z, w, d);
+  }
+
+  private buildOffice() {
+    // A roofless, explorable office diorama. All geometry and artwork are original.
+    this.box(0, -0.75, 0, 57, 1.4, 43, '#617d80');
+    this.box(0, -0.08, 0, 56, 0.15, 42, '#c9cfc7');
+    // Carpet tiles and broad circulation routes.
+    for (let x = -27; x < 28; x += 3) for (let z = -19.5; z < 21; z += 3) {
+      this.box(x, 0.008, z, 2.97, 0.015, 2.97, (Math.round(x + z) % 2) ? '#c4ccc3' : '#c8cfc7');
+    }
+    this.box(0, 0.024, -6.2, 55, 0.02, 3.3, '#e1dccd');
+    this.box(12, 0.026, 0, 3.2, 0.02, 41, '#e1dccd');
+    this.box(-15.4, 0.027, 0, 2.9, 0.02, 41, '#e1dccd');
+    this.box(0, 0.027, 13.9, 55, 0.02, 3.1, '#ded6c5');
+    for (let x = -25; x < 27; x += 3) this.box(x, 0.044, -5.8, 1, 0.012, 0.045, '#a8b7a8');
+    // Structural back walls and skyline glazing.
+    this.box(0, 2.15, -21, 56, 4.3, 0.3, '#d9ddd1');
+    this.box(-28, 0.65, 0, 0.25, 1.3, 42, '#e2ddcf');
+    this.box(28, 0.65, 0, 0.25, 1.3, 42, '#e2ddcf');
+    for (let x = -25; x < 28; x += 5) {
+      this.box(x, 3, -20.8, 4.7, 4.9, 0.08, '#afc9cc');
+      this.box(x, 3, -20.68, 0.08, 4.9, 0.1, '#eff0e3');
+      this.box(x, 3.2, -20.68, 4.7, 0.08, 0.1, '#eff0e3');
+      this.box(x - 2.4, 2.9, -20.6, 0.17, 5.7, 0.3, '#e7e7d9');
+    }
+    for (let i = 0; i < 19; i++) {
+      const x = (i % 10) * 10 - 46, z = -38 - Math.floor(i / 10) * 16;
+      const h = 7 + ((i * 7) % 19);
+      this.box(x, h / 2 - 8, z, 5 + i % 4, h, 6, i % 2 ? '#8aa3af' : '#98afb8');
+      for (let y = -5; y < h - 8; y += 2) this.box(x, y, z + 3.05, 4, 0.4, 0.02, '#c0d2d0');
+    }
+    // Open-plan engineering neighborhood.
+    this.box(-2, 0.04, 4, 24, 0.04, 15.5, '#a9bab1');
+    for (const x of [-10, -2, 6]) for (const z of [0, 7]) this.desk(x, z);
+    this.text('BUILD SOMETHING THAT MATTERS.', -2, 0.075, 10.9, 12, '#526c65', '#a9bab1', true);
+    this.plant(-12, -3.2); this.plant(8.5, -3.2); this.plant(8.5, 10.5);
+    // Conference suite. Door opening toward the center aisle.
+    this.box(-20.3, 0.045, -14.3, 13, 0.05, 11, '#aeb6ca');
+    this.glass(-13.7, -15.4, 0.09, 9.8);
+    this.glass(-23.4, -8.8, 6.7, 0.09);
+    this.glass(-14.8, -8.8, 2.1, 0.09);
+    this.box(-20, 1.05, -14.5, 7.5, 0.2, 2.8, '#e5c9a5');
+    this.box(-20, 0.5, -14.5, 5.8, 0.9, 1.3, '#6b7a83');
+    this.solid(-20, -14.5, 7.5, 2.8);
+    for (let x = -22.5; x <= -17; x += 1.8) { this.chair(x, -17, 0, '#7f8caa'); this.chair(x, -12, Math.PI, '#7f8caa'); }
+    this.box(-20, 2.5, -20.45, 7, 2.2, 0.15, '#283c49');
+    this.text('ALIGNMENT IS A JOURNEY', -20, 2.65, -20.34, 6, '#c1ddd3', '#283c49');
+    this.text('THIS MEETING COULD BE AN EMAIL', -20, 1.95, -20.32, 5, '#97acb9', '#283c49');
+    this.plant(-25, -10);
+    // Executive corner.
+    this.box(-5, 0.04, -15.5, 14, 0.04, 10, '#d4bf9f');
+    this.box(-5, 1.12, -17.8, 6.4, 0.2, 2, '#a97b54'); this.solid(-5, -17.8, 6.4, 2);
+    this.box(-5, 0.55, -18.3, 5.7, 1.1, 0.4, '#866349');
+    this.monitor(-5, -18); this.chair(-5, -19.2, 0, '#405650');
+    this.text('MONOLITH', -5, 3.7, -20.35, 8, '#f5e6c6', '#49635c');
+    this.text('THINK BIG. SPEND SMALL.', -5, 0.07, -12.4, 9, '#887956', '#d4bf9f', true);
+    this.plant(-10.8, -18.8, 1.3); this.plant(0.8, -18.8);
+    // People team and server room.
+    this.box(7.1, 0.045, -15, 7, 0.045, 10, '#c6bed0');
+    this.box(7.4, 1.06, -17, 4.1, 0.16, 1.8, '#dfd2c1'); this.solid(7.4, -17, 4.1, 1.8);
+    this.monitor(7.4, -17.3); this.chair(7.5, -18.7, 0, '#9b8aa8');
+    this.text('PEOPLE EXPERIENCE', 7, 3.35, -20.4, 6.4, '#5b5268', '#e0d8e5');
+    this.plant(4.1, -19);
+    this.box(20, 0.05, -14.2, 13, 0.05, 12, '#667a81');
+    this.glass(13.5, -15.5, 0.1, 9);
+    for (let x = 16; x < 27; x += 3) {
+      this.box(x, 1.7, -17, 2, 3.4, 2, '#293f4a'); this.solid(x, -17, 2, 2);
+      for (let y = 0.5; y < 3.2; y += 0.42) {
+        this.box(x, y, -15.97, 1.72, 0.32, 0.04, '#405660');
+        const light = this.box(x + 0.62, y, -15.93, 0.09, 0.09, 0.02, '#a2ebcc');
+        light.material = new THREE.MeshBasicMaterial({ color: '#a2ebcc' }); this.lights.push(light);
+      }
+    }
+    this.text('99.99% IS A FEELING', 20, 0.09, -10.2, 10, '#b8d5cf', '#667a81', true);
+    // Focus booths on the west wall.
+    for (const z of [8.7, 14.7]) {
+      this.box(-24.6, 1.5, z, 3.9, 3, 4.5, '#6d9183');
+      this.box(-22.6, 1.5, z, 0.04, 2.5, 3.65, '#263f3e');
+      this.box(-22.55, 0.55, z, 0.08, 0.3, 2.6, '#b5ba9a');
+      this.text('FOCUS / DO NOT SYNC', -24.5, 3.25, z + 2.3, 3.6, '#deedd6', '#45665c');
+      this.solid(-24.6, z, 3.9, 4.5);
+    }
+    this.plant(-21.5, 18.6); this.plant(-21.5, 5.5);
+    // Lounge with a conversation pit.
+    this.box(-21, 0.045, -1.5, 9.8, 0.04, 9.5, '#c6aeb0');
+    this.box(-25, 0.53, -2, 1.5, 0.9, 5.7, '#b97e78');
+    this.box(-25.6, 1, -2, 0.3, 0.9, 5.7, '#b97e78'); this.solid(-25, -2, 1.5, 5.7);
+    this.box(-20.7, 0.53, 2.1, 5.4, 0.9, 1.4, '#d4a088');
+    this.box(-20.7, 1, 2.65, 5.4, 0.9, 0.3, '#d4a088'); this.solid(-20.7, 2.1, 5.4, 1.4);
+    this.cylinder(-21.5, 0.6, -1.5, 1.15, 0.15, '#ecd7b7'); this.solid(-21.5, -1.5, 2.3, 2.3);
+    this.plant(-25, -5.2, 1.2);
+    this.text('OFF THE RECORD', -20.9, 0.08, 0.1, 6, '#845f66', '#c6aeb0', true);
+    // Café: warm tiled floor, espresso bar, lunch tables.
+    this.box(20, 0.048, 12, 13, 0.05, 15.4, '#d9c4a1');
+    for (let z = 5; z < 20; z += 1.4) this.box(20, 0.078, z, 13, 0.008, 0.035, '#bdab8d');
+    this.box(25, 0.68, 12, 2.1, 1.35, 10.8, '#a4734e');
+    this.box(25, 1.4, 12, 2.4, 0.12, 11.1, '#f0dfc2'); this.solid(25, 12, 2.4, 11.1);
+    this.box(25, 1.95, 8.8, 1.35, 1, 1.3, '#465959');
+    for (let z = 11; z < 16; z += 1.2) {
+      this.cylinder(25, 1.55, z, 0.45, 0.12, '#ede9d5');
+      this.cylinder(25, 1.65, z, 0.31, 0.15, z > 13 ? '#b8b479' : '#cb8d56');
+    }
+    for (const [x, z] of [[17, 8], [19, 14], [16, 18]]) {
+      this.cylinder(x, 1, z, 1.15, 0.15, '#eed8b5'); this.cylinder(x, 0.5, z, 0.14, 1, '#737d68'); this.solid(x, z, 2.3, 2.3);
+      this.chair(x - 1.7, z, -Math.PI / 2, '#b99d68'); this.chair(x + 1.7, z, Math.PI / 2, '#b99d68');
+    }
+    this.text('THE GOLDEN HANDCUFFS CAFÉ', 20, 0.09, 5.4, 11, '#7d654c', '#d9c4a1', true);
+    this.plant(26, 19.2, 1.1);
+    // Bathroom cubicles and a deliberately obvious entrance.
+    this.box(24, 0.055, -1, 6, 0.06, 8, '#abc7cd');
+    for (const z of [-3, 1]) {
+      this.box(26, 1.35, z, 1.8, 2.7, 0.12, '#d4e0dd');
+      this.box(25.1, 1.35, z + 1, 0.12, 2.7, 2, '#d4e0dd'); this.solid(25.6, z + 0.8, 2.4, 2);
+    }
+    this.text('BIO BREAK →', 22, 0.1, -1, 4, '#466e7a', '#abc7cd', true);
+    // Lobby, elevator, central sculptural planter and branded welcome wall.
+    this.box(0, 0.06, 18, 23, 0.08, 5, '#d9d6c9');
+    this.box(0, 1.7, 20.6, 8, 3.4, 0.38, '#879b98');
+    for (const x of [-1.6, 1.6]) this.box(x, 1.4, 20.36, 2.9, 2.8, 0.06, '#b6c6c2');
+    this.text('↑ THERE IS AN OUTSIDE ↓', 0, 3, 20.1, 7, '#263f3d', '#d5e0d2');
+    this.plant(-6, 18.4, 1.3); this.plant(6, 18.4, 1.3);
+    this.text('MONOLITH / WORK IS A PLACE', 0, 0.115, 16.7, 13, '#657970', '#d9d6c9', true);
+    for (const [x, z] of [[-12, 18], [9, 17], [2, -9], [-11, -9]]) this.plant(x, z, 1.2);
+    // Floating quest markers: unambiguous, original, game-like wayfinding.
+    STATIONS.forEach(station => {
+      const marker = new THREE.Group(); marker.position.set(station.x, 0, station.z);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.78, 40), new THREE.MeshBasicMaterial({ color: station.color, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.11; marker.add(ring);
+      const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.25), new THREE.MeshStandardMaterial({ color: station.color, emissive: station.color, emissiveIntensity: 0.3, metalness: 0.1, roughness: 0.4 }));
+      diamond.position.y = 2.8; marker.add(diamond);
+      this.scene.add(marker); this.markers.push({ object: marker, id: station.id });
+    });
+  }
+
+  private person(color: string, skinColor: string): Person {
+    const group = new THREE.Group();
+    const shirt = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+    const skin = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.85 });
+    const torso = this.box(0, 1.12, 0, 0.6, 0.67, 0.35, color, group); torso.material = shirt;
+    const head = new THREE.Group(); head.position.set(0, 1.67, 0); group.add(head);
+    const skull = this.box(0, 0, 0, 0.44, 0.47, 0.43, skinColor, head); skull.material = skin;
+    this.box(0, 0.22, -0.04, 0.46, 0.13, 0.42, '#3c3635', head);
+    this.box(0, 0.04, -0.22, 0.46, 0.37, 0.1, '#3c3635', head);
+    for (const x of [-0.11, 0.11]) this.box(x, 0.01, 0.22, 0.04, 0.04, 0.02, '#303337', head);
+    this.box(0, -0.11, 0.22, 0.1, 0.022, 0.015, '#845d4b', head);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.45), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
+    face.position.set(0, 0, 0.238); head.add(face);
+    this.box(0.04, 1.35, 0.188, 0.027, 0.28, 0.015, '#304e50', group);
+    this.box(0.04, 1.16, 0.195, 0.13, 0.16, 0.02, '#f2e9d3', group);
+    const legs: THREE.Group[] = [], arms: THREE.Group[] = [];
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Group(); leg.position.set(side * 0.17, 0.85, 0); group.add(leg);
+      this.box(0, -0.36, 0, 0.24, 0.72, 0.27, '#354654', leg);
+      this.box(0, -0.76, 0.05, 0.27, 0.13, 0.42, '#eee7d7', leg); legs.push(leg);
+      const arm = new THREE.Group(); arm.position.set(side * 0.4, 1.35, 0); group.add(arm);
+      const sleeve = this.box(0, -0.16, 0, 0.2, 0.38, 0.29, color, arm); sleeve.material = shirt;
+      const hand = this.box(0, -0.43, 0, 0.16, 0.24, 0.23, skinColor, arm); hand.material = skin; arms.push(arm);
+    }
+    return { group, legs, arms, head, face, shirt, skin };
+  }
+
+  syncCharacter(state: GameState) {
+    this.player.shirt.color.set(state.playerColor); this.player.skin.color.set(state.playerSkin);
+    for (const [id, person] of [['player', this.player], ...this.npcs.map(n => [n.id, n])] as [string, Person][]) {
+      const url = state.faces[id] || '';
+      if (this.faceUrls.get(id) === url) continue;
+      this.faceUrls.set(id, url);
+      const mat = person.face.material as THREE.MeshBasicMaterial;
+      mat.map?.dispose(); mat.map = null;
+      mat.opacity = url ? 1 : 0; mat.needsUpdate = true;
+      if (url) new THREE.TextureLoader().load(url, texture => {
+        if (this.faceUrls.get(id) !== url) { texture.dispose(); return; }
+        texture.colorSpace = THREE.SRGBColorSpace; mat.map = texture; mat.needsUpdate = true;
+      });
+    }
+  }
+  private blocked(x: number, z: number, radius = 0.35) {
+    if (Math.abs(x) > 27.2 || Math.abs(z) > 19.9) return true;
+    return this.colliders.some(c => Math.abs(x - c.x) < c.w / 2 + radius && Math.abs(z - c.z) < c.d / 2 + radius);
+  }
+  private lineBlocked(a: THREE.Vector3, b: THREE.Vector3) {
+    const length = a.distanceTo(b), steps = Math.ceil(length / 0.3);
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (this.blocked(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, 0.03)) return true;
+    }
+    return false;
+  }
+  nearest(): string | null {
+    let distance = 3.1, target: string | null = null;
+    for (const s of STATIONS) {
+      const d = Math.hypot(this.position.x - s.x, this.position.z - s.z);
+      if (d < distance && !this.lineBlocked(this.position, new THREE.Vector3(s.x, 0, s.z))) { distance = d; target = s.id; }
+    }
+    for (const npc of this.npcs) {
+      const d = this.position.distanceTo(npc.group.position);
+      if (npc.group.visible && d < Math.min(distance, 2.3) && !this.lineBlocked(this.position, npc.group.position)) { distance = d; target = npc.id; }
+    }
+    return target;
+  }
+  resetPosition() { this.position.set(0, 0, 12); this.keys.clear(); }
+  setMap(canvas: HTMLCanvasElement) { this.mapCanvas = canvas; this.mapCtx = canvas.getContext('2d'); }
+  resize() {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    this.camera.aspect = w / Math.max(h, 1); this.camera.updateProjectionMatrix(); this.renderer.setSize(w, h);
+  }
+  update(dt: number, state: GameState | null, active: boolean) {
+    this.ambientTime += dt;
+    let moving = false, sprinting = false, watched = false;
+    if (active && state) {
+      const forward = new THREE.Vector3(-Math.sin(this.cameraAngle), 0, -Math.cos(this.cameraAngle));
+      const right = new THREE.Vector3(Math.cos(this.cameraAngle), 0, -Math.sin(this.cameraAngle));
+      const direction = new THREE.Vector3();
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) direction.add(forward);
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) direction.sub(forward);
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) direction.add(right);
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) direction.sub(right);
+      moving = direction.lengthSq() > 0;
+      sprinting = moving && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && state.energy > 8;
+      if (moving) {
+        direction.normalize();
+        const speed = (sprinting ? 7.5 : 4.3) * (state.energy < 15 ? 0.65 : 1) * (state.bladder > 90 ? 0.7 : 1);
+        const x = this.position.x + direction.x * speed * dt, z = this.position.z + direction.z * speed * dt;
+        if (!this.blocked(x, this.position.z)) this.position.x = x;
+        if (!this.blocked(this.position.x, z)) this.position.z = z;
+        const targetRotation = Math.atan2(direction.x, direction.z);
+        this.player.group.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(UP, targetRotation), Math.min(1, dt * 14));
+      }
+    }
+    this.walkingTime += dt * (sprinting ? 15 : 10);
+    this.player.group.position.copy(this.position);
+    this.player.group.position.y = moving ? Math.abs(Math.sin(this.walkingTime)) * 0.07 : 0;
+    this.player.group.scale.y = state?.hidden ? 0.63 : 1;
+    this.player.legs.forEach((leg, i) => { leg.rotation.x = moving ? Math.sin(this.walkingTime + i * Math.PI) * 0.5 : 0; });
+    this.player.arms.forEach((arm, i) => { arm.rotation.x = moving ? -Math.sin(this.walkingTime + i * Math.PI) * 0.45 : Math.sin(this.ambientTime * 1.5 + i) * 0.035; });
+    for (const npc of this.npcs) {
+      npc.group.visible = state?.reports[npc.id] !== 'laid-off';
+      if (npc.manager && active) {
+        // Patrol in the wide east-west corridor; line-of-sight is occluded by furniture and partitions.
+        const old = npc.group.position.clone();
+        const t = this.ambientTime * (npc.id === 'morgan' ? 0.13 : 0.09) + npc.phase;
+        const nx = npc.id === 'morgan' ? Math.sin(t) * 10 : -9 + Math.sin(t) * 3;
+        const nz = npc.id === 'morgan' ? -5.7 + Math.cos(t * 0.8) * 0.5 : -10.2;
+        npc.group.position.set(nx, 0, nz);
+        const direction = npc.group.position.clone().sub(old);
+        if (direction.lengthSq() > 0.000001) npc.group.rotation.y = Math.atan2(direction.x, direction.z);
+        npc.legs.forEach((leg, i) => { leg.rotation.x = Math.sin(this.ambientTime * 5 + i * Math.PI) * 0.35; });
+        const toPlayer = this.position.clone().sub(npc.group.position);
+        const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(npc.group.quaternion);
+        const spotted = toPlayer.length() < 5.5 && toPlayer.normalize().dot(forward) > 0.4 && !state?.hidden && !this.lineBlocked(npc.group.position, this.position);
+        watched ||= spotted;
+        if (npc.cone) (npc.cone.material as THREE.MeshBasicMaterial).opacity = spotted ? 0.21 : 0.065;
+      } else {
+        npc.head.rotation.y = Math.sin(this.ambientTime * 0.7 + npc.phase) * 0.25;
+        npc.arms[0].rotation.x = Math.sin(this.ambientTime * 1.1 + npc.phase) * 0.15;
+      }
+    }
+    this.markers.forEach(({ object, id }, i) => {
+      object.children[1].position.y = 2.7 + Math.sin(this.ambientTime * 2 + i) * 0.13;
+      object.children[1].rotation.y += dt * 0.8;
+      const completed = state?.completed.some(m => ({ ship: 'desk', meeting: 'meeting', clan: 'cafe', hide: 'pod', hero: 'server', review: 'executive' })[m] === id);
+      object.children[1].visible = !completed;
+    });
+    const incident = state && ['active', 'diagnosed'].includes(state.incident);
+    this.incidentLight.intensity = incident ? 20 + Math.sin(this.ambientTime * 6) * 15 : 0;
+    this.lights.forEach((light, i) => { (light.material as THREE.MeshBasicMaterial).color.set(incident ? (Math.sin(this.ambientTime * 5 + i) > 0 ? '#ff765b' : '#784c46') : '#a2ebcc'); });
+    const desiredTarget = state ? this.position.clone().multiplyScalar(0.83) : new THREE.Vector3(0, 0, -1);
+    desiredTarget.y = 0.3;
+    this.cameraTarget.lerp(desiredTarget, 1 - Math.exp(-dt * 3));
+    this.cameraDistance = THREE.MathUtils.lerp(this.cameraDistance, state ? this.desiredDistance : 52, 1 - Math.exp(-dt * 2.5));
+    const elevation = 0.94;
+    this.camera.position.set(
+      this.cameraTarget.x + Math.sin(this.cameraAngle) * this.cameraDistance,
+      this.cameraDistance * elevation,
+      this.cameraTarget.z + Math.cos(this.cameraAngle) * this.cameraDistance,
+    );
+    this.camera.lookAt(this.cameraTarget);
+    this.renderer.render(this.scene, this.camera);
+    return { moving, sprinting, watched };
+  }
+  drawMap(target: string | null, expanded = false) {
+    const ctx = this.mapCtx, canvas = this.mapCanvas;
+    if (!ctx || !canvas) return;
+    const w = canvas.width, h = canvas.height, scale = Math.min((w - 24) / 56, (h - 24) / 42);
+    const px = (x: number) => w / 2 + x * scale, pz = (z: number) => h / 2 + z * scale;
+    ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#19292d'; ctx.fillRect(0, 0, w, h);
+    const areas: [number, number, number, number, string][] = [[-20, -14, 13, 11, '#41465c'], [-5, -15, 14, 10, '#554d3c'], [7, -15, 7, 10, '#514456'], [20, -14, 13, 12, '#3b5057'], [-2, 4, 24, 15, '#344d44'], [20, 12, 13, 15, '#605039'], [-21, -1.5, 10, 10, '#57434a'], [-24, 12, 6, 15, '#36594b'], [24, 0, 6, 8, '#38535b']];
+    areas.forEach(([x, z, width, depth, color]) => { ctx.fillStyle = color; ctx.fillRect(px(x - width / 2), pz(z - depth / 2), width * scale, depth * scale); });
+    ctx.strokeStyle = '#789087'; ctx.lineWidth = 1; ctx.strokeRect(px(-28), pz(-21), 56 * scale, 42 * scale);
+    for (const s of STATIONS) {
+      ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(px(s.x), pz(s.z), s.id === target ? 5 : 3, 0, Math.PI * 2); ctx.fill();
+      if (expanded) { ctx.font = '600 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(s.marker, px(s.x), pz(s.z) - 8); }
+    }
+    this.npcs.filter(n => n.manager).forEach(npc => {
+      ctx.fillStyle = '#ff946b'; ctx.beginPath(); ctx.arc(px(npc.group.position.x), pz(npc.group.position.z), 3, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.save(); ctx.translate(px(this.position.x), pz(this.position.z)); ctx.rotate(-this.player.group.rotation.y + Math.PI);
+    ctx.shadowColor = '#b7f4d0'; ctx.shadowBlur = 8; ctx.fillStyle = '#d3ffe6'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(4, 4); ctx.lineTo(-4, 4); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+}
