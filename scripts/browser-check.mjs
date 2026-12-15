@@ -58,6 +58,39 @@ await action('review-patch');
 await page.keyboard.press('KeyE'); await action('ship');
 assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.includes('ship'));
 
+// The 2026 workday: open the agent console and press Enter until the ticket is finished.
+await page.keyboard.press('KeyE');
+await page.locator('[data-action=agent-console]').click();
+await page.locator('#agent-log').waitFor({ state: 'visible' });
+const beforeAgent = await page.evaluate(() => window.__COG__.snapshot());
+for (let turn = 0; turn < 60 && (await page.evaluate(() => window.__COG__.snapshot().agent.status)) === 'running'; turn++) {
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(count => window.__COG__.snapshot().agent.turn > count, turn, { timeout: 5000 });
+  if (turn === 3) await page.screenshot({ path: 'artifacts/12-agent-console.png' });
+}
+const vibed = await page.evaluate(() => window.__COG__.snapshot());
+assert.equal(vibed.agent.status, 'ready', 'repeated Enter presses finish the agent ticket');
+assert.equal(vibed.agent.progress, 100);
+assert.ok(vibed.agent.turn >= 4, 'the session takes several supervised turns');
+assert.ok(vibed.time > beforeAgent.time, 'agent turns consume the working day');
+assert.ok(vibed.energy < beforeAgent.energy, 'supervising an agent costs energy');
+// The last exit before production: read the branch until it is reviewable, then merge it.
+assert.ok(vibed.agent.slop > 30, 'accepting every turn leaves an unreviewable diff');
+for (let pass = 0; pass < 8 && (await page.evaluate(() => window.__COG__.snapshot().agent.slop)) > 30; pass++) {
+  const slop = await page.evaluate(() => window.__COG__.snapshot().agent.slop);
+  await page.locator('[data-agent-review]').click();
+  await page.waitForFunction(previous => window.__COG__.snapshot().agent.slop < previous, slop, { timeout: 5000 });
+}
+assert.ok((await page.evaluate(() => window.__COG__.snapshot().agent.slop)) <= 30, 'reviewing the branch makes it defensible');
+await page.locator('[data-agent-merge]').click();
+await page.locator('#modal').waitFor({ state: 'hidden' });
+const merged = await page.evaluate(() => window.__COG__.snapshot());
+assert.equal(merged.agent.status, 'shipped');
+assert.equal(merged.agentShipped, 1);
+await page.keyboard.press('KeyE');
+assert.equal(await page.locator('[data-action=agent-console]').isDisabled(), true, 'one agent ticket per shift');
+await page.keyboard.press('Escape');
+
 await station('The alignment room', -17, -12); await action('meeting-evidence');
 await station('The golden handcuffs café', 17, 11); await action('clan-noodle');
 await station('Focus pods', -20, 12); await action('hide');

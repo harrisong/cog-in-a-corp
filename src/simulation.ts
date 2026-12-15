@@ -1,3 +1,4 @@
+import { agentVerdict, newAgentSession, ticketForDay, ticketOf, validAgentSave, type AgentSession } from './agent';
 import { CAMPUSES, COLLEAGUES, ROLES, type Campus, type MissionId, type Role, type StationId } from './data';
 import { adjustTeam, beginWorkday, newWorkLife, nextWorkplace, settleWorkday, validWorkLifeSave, type WorkLifeState, type WorkSchedule } from './work-life';
 
@@ -43,6 +44,9 @@ export interface GameState extends WorkLifeState {
   reports: Record<string, 'promoted' | 'laid-off' | 'coached' | 'reviewed'>;
   reviewScores: Record<string, number>;
   flags: string[];
+  agent: AgentSession | null;
+  agentShipped: number;
+  agentTokens: number;
 }
 export interface Outcome { text: string; tone: 'good' | 'bad' | 'info'; }
 export interface Action { id: string; label: string; description: string; disabled?: boolean; tag?: string; }
@@ -61,6 +65,7 @@ export function newGame(name: string, role: Role, campus: Campus, schedule: Work
     playerColor: '#b7f4d0', playerSkin: '#c58f6b', cooldowns: {},
     lastResult: 'Your badge works. A promising start.', lastDayScore: 0,
     company: 'Monolith', mining: false, score: 0, reports: {}, reviewScores: {}, flags: [],
+    agent: null, agentShipped: 0, agentTokens: 0,
   };
   beginWorkday(state);
   return state;
@@ -89,6 +94,7 @@ export function loadGame(raw: string | null): GameState | null {
       if (!Object.values(s[key]).every(v => numeric ? typeof v === 'number' && Number.isFinite(v) : typeof v === 'string')) return null;
     }
     if (!['stable', 'active', 'diagnosed', 'resolved'].includes(s.incident)) return null;
+    if (!validAgentSave(s.agent)) return null;
     for (const key of ['playerColor', 'playerSkin']) if (s[key] && !/^#[0-9a-f]{6}$/i.test(s[key])) return null;
     const restored = { ...base, ...s, relationships: { ...base.relationships, ...s.relationships }, hidden: false, hiddenTime: 0 };
     for (const key of ['energy', 'stress', 'bladder', 'heat', 'reputation', 'influence'] as const) restored[key] = clamp(restored[key]);
@@ -115,12 +121,35 @@ function effect(s: GameState, values: Partial<Pick<GameState, 'energy' | 'stress
 const act = (id: string, label: string, description: string, tag?: string, disabled = false): Action => ({ id, label, description, tag, disabled });
 const incidentWindow = (s: GameState) => (s.teamSpirit < 40 ? 120 : 150) + (s.clan === 'Night owls' ? 30 : 0);
 
+/** The day's agent ticket, described for whichever stage of supervision you are at. */
+function agentConsoleAction(s: GameState): Action {
+  const ticket = ticketForDay(s.day), session = s.agent;
+  if (!session) return act('agent-console', 'Open the coding agent console', `Today’s ticket: ${ticket.key} · ${ticket.title}. Press Enter and supervise.`, 'AGENT');
+  if (session.status === 'running') {
+    const label = session.pending ? 'The agent is waiting on you' : `Resume the agent · turn ${session.turn}`;
+    return act('agent-console', label, `${ticketOf(session).key} · ${Math.round(session.progress)}% done · ${Math.round(session.slop)}% unreviewed.`, session.pending ? 'DECISION' : 'IN PROGRESS');
+  }
+  if (session.status === 'ready') return act('agent-console', 'Reread the finished branch', `${ticketOf(session).key} is pushed and waiting for a human to take responsibility for it.`, 'READY');
+  return act('agent-console', 'Today’s agent work is merged', `${ticketOf(session).key} shipped after ${session.turn} turns and ${session.tokens}k tokens.`, 'DONE', true);
+}
+
+/** Merging is its own decision: the reward is whatever share of the diff you can explain. */
+function agentShipAction(s: GameState): Action {
+  if (s.agent?.status !== 'ready') {
+    return act('agent-ship', 'Merge the agent’s branch', 'Available once the agent has a branch you are willing to put your name on.', 'NEEDS A BRANCH', true);
+  }
+  const verdict = agentVerdict(s.agent, s.teamTrust < 40);
+  return act('agent-ship', 'Merge the agent’s branch', `${verdict.label} · ${verdict.summary}`, verdict.label);
+}
+
 export function actionsFor(s: GameState, target: StationId | string): Action[] {
   const done = (id: MissionId) => s.completed.includes(id);
   const cooling = (id: string) => (s.cooldowns[id] ?? 0) > s.elapsed;
   const home = s.workplace === 'home';
   switch (target) {
     case 'desk': return [
+      agentConsoleAction(s),
+      agentShipAction(s),
       act('review-patch', 'Review the AI-generated patch', 'The cache key ignores the customer ID. What could go wrong?', s.reviewed ? 'REVIEWED' : 'CODE REVIEW', s.reviewed),
       act('ship', 'Ship a tested fix', s.teamTrust < 40 ? 'Low team trust makes your impact harder to get recognized.' : 'Real work. Measurable impact. Suspiciously few slides.', s.teamTrust < 40 ? '+12 REP' : '+18 REP', !s.reviewed || done('ship')),
       act('slop', 'Approve all 800 generated lines', 'Fast delivery. Slow consequences. Skips the actual review.', '+HEAT', done('ship') || cooling('slop')),
@@ -192,6 +221,22 @@ export function applyAction(s: GameState, target: string, action: string, rating
   let text = '', tone: Outcome['tone'] = 'good';
   const cooldown = (seconds = 40) => { s.cooldowns[action] = s.elapsed + seconds; };
   switch (action) {
+    case 'agent-console': s.agent ??= newAgentSession(s.day); text = `Agent console open: ${ticketOf(s.agent).key}. Enter runs the next turn.`; tone = 'info'; break;
+    case 'agent-ship': {
+      const session = s.agent!, verdict = agentVerdict(session, s.teamTrust < 40);
+      session.status = 'shipped'; s.agentShipped++; s.agentTokens += session.tokens;
+      effect(s, { reputation: verdict.reputation, heat: verdict.heat, energy: -5, stress: verdict.tier === 'broken' ? 12 : -4 });
+      market(s, verdict.market); s.credits += verdict.credits;
+      if (verdict.tier === 'broken') {
+        s.incident = 'active'; s.incidentRemaining = incidentWindow(s); tone = 'bad';
+        text = `${verdict.summary} ${s.workplace === 'home' ? 'Open the remote incident console.' : 'Head to the server room.'} You accepted ${session.accepts} agent turns and reviewed ${session.reviews}.`;
+      } else {
+        complete(s, 'ship'); s.score += 60;
+        text = `${ticketOf(session).key} merged. ${verdict.summary} ${verdict.reputation > 0 ? `+${verdict.reputation} reputation, ` : ''}+${verdict.credits} credits after ${session.turn} turns and ${session.tokens}k tokens.`;
+        if (verdict.tier === 'passable') tone = 'info';
+      }
+      break;
+    }
     case 'review-patch': s.reviewed = true; effect(s, { energy: -5, stress: 3 }); text = 'Caught it: the cache leaked results across accounts. You added a tenant-scoped key and a regression check.'; break;
     case 'ship': { const reward = s.teamTrust < 40 ? 12 : 18; complete(s, 'ship'); effect(s, { reputation: reward, energy: -8, heat: -8 }); market(s, 3.7); s.credits += 40; text = `A tested patch is live. Customers notice nothing. That is the achievement. +${reward} reputation, +40 credits.`; break; }
     case 'slop': effect(s, { heat: 22, reputation: -8, stress: 12 }); s.incident = 'active'; s.incidentRemaining = incidentWindow(s); market(s, -6); cooldown(); tone = 'bad'; text = `The AI patch broke checkout. Production is paging. You can still fix this—${s.workplace === 'home' ? 'open the remote incident console.' : 'head to the server room.'}`; break;
@@ -311,7 +356,9 @@ export function tick(s: GameState, dt: number, moving: boolean, sprinting: boole
 }
 
 export function dailyScore(s: GameState) {
-  return Math.round(s.completed.length * 150 + s.reputation * 4 + s.influence * 2 - s.heat * 2 + s.energy);
+  const tier = s.agent?.status === 'shipped' ? agentVerdict(s.agent).tier : null;
+  const agentBonus = tier === 'clean' ? 180 : tier === 'passable' ? 90 : tier === 'broken' ? -60 : 0;
+  return Math.round(s.completed.length * 150 + s.reputation * 4 + s.influence * 2 - s.heat * 2 + s.energy + agentBonus);
 }
 export function nextDay(s: GameState) {
   const workplace = nextWorkplace(s);
@@ -321,6 +368,7 @@ export function nextDay(s: GameState) {
   s.completed = []; s.reviewed = false; s.hidden = false; s.hiddenTime = 0; s.idleTime = 0;
   s.incident = 'stable'; s.incidentRemaining = 150; s.pip = 0; s.pipWork = 0;
   s.cooldowns = {}; s.mining = false; s.reports = {}; s.reviewScores = {}; s.flags = [];
+  s.agent = null; // A new day, a new ticket, a fresh context window.
   beginWorkday(s);
 }
 

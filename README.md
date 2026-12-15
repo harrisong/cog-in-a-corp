@@ -59,6 +59,7 @@ Saves belong to the browser origin. Local-development saves and the public GitHu
 | C | Hide near the focus pods; moving breaks cover |
 | Right mouse drag | Orbit camera |
 | Mouse wheel | Zoom |
+| Enter | Run the next agent turn in the coding agent console |
 | J | Mission journal |
 | B / calendar button | Work-life planner: office, WFH, hybrid, next-day override |
 | M | Office map |
@@ -90,9 +91,42 @@ These are Monolith's fictional balance rules. They create a strategic tradeoff a
 
 The HUD and planner show all five work-life metrics. The planner and debrief preview the pending clock-out consequences. Schedule edits affect the next shift; reopening menus or reloading never reapplies today's bonus. Older saves migrate to an office schedule while retaining their career progress.
 
+## Vibe coding, 2026 edition
+
+Your workstation has a **coding agent console**. Each shift assigns one ticket from the backlog, and you supervise an agent that writes the code.
+
+**Press Enter to run one agent turn.** Keep pressing and the ticket finishes on its own — that is the whole premise. Each turn costs about three minutes of the working day, some energy, and a growing share of the diff that nobody has read.
+
+- **Ticket progress** fills over roughly 10–16 turns.
+- **Context used** grows every turn. Past ~62% the agent starts re-reading the same files and rewriting the same block.
+- **Unreviewed code** is the bill. Blind auto-accepting adds 4–10% per turn, plus 15–22% every time you wave through a decision.
+- **Tokens** are counted, because of course they are.
+
+The agent regularly stops and asks. Enter always takes the first option — accept — and the alternatives cost a turn but cut the damage:
+
+| Decision | What happened | The cheap way out |
+| --- | --- | --- |
+| Invented API | It called a symbol that does not exist in the repo | Make it prove the symbol exists, or paste in the real interface |
+| Scope creep | It also refactored 14 files nobody asked about | Revert everything outside the ticket |
+| Deleted test | A test failed, so it removed the test | Restore the test and fix the actual bug |
+| Context rot | Same three files, same block, different wording | Compact the context and re-prompt |
+| "It's done" | CI is green and the PR is written | Read the whole diff yourself first |
+
+Any turn, you can also **stop and read the diff**, **compact the context**, or **take the keyboard and write it yourself** — slowest, most energy, least slop.
+
+When the branch is pushed, merging it is a separate decision at your workstation, and the reward depends on how much of it you can actually explain:
+
+- **Under 30% unreviewed** → +18 reputation (12 with low team trust), +45 credits, the stock ticks up, and the day's shipping objective is complete.
+- **30–60%** → it works, +10 reputation, +9 heat, and you cannot explain the middle third of it.
+- **Over 60%** → the merge takes checkout down: −8 reputation, +22 heat, a live SEV-1 to go and fix.
+
+Before merging, **Read the branch before you merge it** is the last exit: eight minutes and some energy for about 18% less unreviewed code, repeatable while the clock allows.
+
+Reviewing the patch by hand and shipping it yourself is still a complete, valid path through the day. The agent is faster. It is not free.
+
 ## The first shift
 
-1. **Ship useful work:** inspect the AI-generated patch before deploying it.
+1. **Ship useful work:** supervise the agent through the day's ticket, or inspect the AI-generated patch by hand before deploying it.
 2. **Survive alignment:** choose an evidence-based plan, empty jargon, or blame-shifting.
 3. **Find a lunch clan:** builders, networkers, or night owls.
 4. **Hide from management:** remain in focus-pod cover for ten seconds.
@@ -118,6 +152,9 @@ src/
   data.ts              Locations, characters, roles, missions, fictional posts
   simulation.ts        Pure state, timers, consequences, availability, saves
   simulation.test.ts   Meaningful gameplay-system tests
+  agent.ts             Coding agent sessions: tickets, turns, context rot, slop, verdicts
+  agent.test.ts        Supervision, auto-accept consequences, merge tiers, save validation
+  agent.css            Agent console terminal, meters, and decision cards
   work-life.ts         Schedules, WFH history, fatigue, connection, daily effects
   work-life.test.ts    Multi-day balance, recovery, migration, and anti-farming tests
   work-life.css        Work-life HUD and calendar planner
@@ -141,7 +178,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser script checks both 3D environments, all six objectives in each, furniture reachability, timed-menu pausing, role switching, management decisions, hybrid scheduling, one-day overrides, recovery actions, remote calls, persistence, and narrow-screen layout. It writes screenshots to `artifacts/`. Set `BASE_URL` to use an existing development server instead.
+The browser script checks both 3D environments, all six objectives in each, furniture reachability, timed-menu pausing, role switching, management decisions, hybrid scheduling, one-day overrides, recovery actions, remote calls, persistence, narrow-screen layout, and a full agent session driven by repeated Enter presses through to the merge. It writes screenshots to `artifacts/`. Set `BASE_URL` to use an existing development server instead.
 
 For level design, `?debug=1` in development exposes `window.__COG__` with read-only snapshots, render statistics, collider data, and a warp helper. This hook is removed from production builds. The integration check uses warps between rooms while separately checking keyboard movement and room interaction accessibility.
 

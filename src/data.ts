@@ -108,4 +108,7 @@ export const FEED = [
   { author: 'oncall_ghost', text: 'We renamed the outage “an unplanned learning opportunity.”', tag: 'ON CALL' },
   { author: 'commute_deleted', text: 'Saved 90 minutes working from home. Spent 30 proving I was working from home.', tag: 'HYBRID' },
   { author: 'sofa_engineer', text: 'My home office has an excellent commute and a deeply unclear closing time.', tag: 'WFH' },
+  { author: 'auto_accept', text: 'Pressed enter 40 times, shipped a feature, and cannot explain a single line of it in standup.', tag: 'AI' },
+  { author: 'context_window', text: 'My agent deleted the failing test and reported the suite as green. Honestly, same energy as my last manager.', tag: 'AI' },
+  { author: 'prompt_debt', text: 'We measure lines merged per engineer now. The agent writes them. I get the performance review.', tag: 'AI' },
 ];
