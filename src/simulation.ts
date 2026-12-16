@@ -1,5 +1,13 @@
 import { agentVerdict, newAgentSession, ticketForDay, ticketOf, validAgentSave, type AgentSession } from './agent';
-import { CAMPUSES, COLLEAGUES, ROLES, type Campus, type MissionId, type Role, type StationId } from './data';
+import { CAMPUSES, COLLEAGUES, MISSIONS, ROLES, type Campus, type MissionId, type Role, type StationId } from './data';
+import {
+  eventById, newEventQueue, resolveDeskRitual, resolveStandup, standupActions,
+  validOfficeSave, STANDUP_DEADLINE,
+} from './office';
+import {
+  applySocialAction, isPresent, nameOf, newReviewQueue, openPrs, remember, settleTeammates,
+  teammateActions, reviewerFor, validTeammateSave, type PullRequest,
+} from './teammates';
 import { adjustTeam, beginWorkday, newWorkLife, nextWorkplace, settleWorkday, validWorkLifeSave, type WorkLifeState, type WorkSchedule } from './work-life';
 
 export const SAVE_KEY = 'cog-in-a-corp-v1';
@@ -47,6 +55,27 @@ export interface GameState extends WorkLifeState {
   agent: AgentSession | null;
   agentShipped: number;
   agentTokens: number;
+  /** Other people's code, waiting on you. */
+  prs: PullRequest[];
+  /** What each colleague remembers about you, most recent first. */
+  memory: Record<string, string[]>;
+  /** Help you have earned the right to ask for. */
+  favors: Record<string, number>;
+  /** Colleagues who resigned rather than keep working with you. */
+  departed: string[];
+  resignWatch: Record<string, number>;
+  /** Work inherited from people who left. It never goes away. */
+  inheritedWork: number;
+  /** Who agreed to review your branch today. */
+  approver: string;
+  standup: 'pending' | 'done' | 'missed';
+  event: string | null;
+  eventQueue: string[];
+  eventsSeen: string[];
+  nextEventAt: number;
+  /** A rubber-stamped risky PR, counting down to the page it will cause. */
+  pendingIncident: number;
+  pendingIncidentPr: string;
 }
 export interface Outcome { text: string; tone: 'good' | 'bad' | 'info'; }
 export interface Action { id: string; label: string; description: string; disabled?: boolean; tag?: string; }
@@ -66,7 +95,12 @@ export function newGame(name: string, role: Role, campus: Campus, schedule: Work
     lastResult: 'Your badge works. A promising start.', lastDayScore: 0,
     company: 'Monolith', mining: false, score: 0, reports: {}, reviewScores: {}, flags: [],
     agent: null, agentShipped: 0, agentTokens: 0,
+    prs: [], memory: {}, favors: {}, departed: [], resignWatch: {}, inheritedWork: 0,
+    approver: '', standup: 'pending', event: null, eventQueue: [], eventsSeen: [], nextEventAt: 75,
+    pendingIncident: 0, pendingIncidentPr: '',
   };
+  state.prs = newReviewQueue(state);
+  state.eventQueue = newEventQueue(state.day, state.workplace);
   beginWorkday(state);
   return state;
 }
@@ -84,9 +118,10 @@ export function loadGame(raw: string | null): GameState | null {
       if (typeof value === 'boolean' && typeof s[key] !== 'boolean') return null;
       if (typeof value === 'string' && typeof s[key] !== 'string') return null;
     }
-    if (!Array.isArray(s.completed) || !s.completed.every((id: unknown) => ['ship', 'meeting', 'clan', 'hide', 'hero', 'review'].includes(id as string))) return null;
+    if (!Array.isArray(s.completed) || !s.completed.every((id: unknown) => MISSIONS.some(m => m.id === id))) return null;
     if (!Array.isArray(s.stockHistory) || !s.stockHistory.length || !s.stockHistory.every((n: unknown) => typeof n === 'number' && Number.isFinite(n))) return null;
-    if (s.flags !== undefined && (!Array.isArray(s.flags) || !s.flags.every((f: unknown) => typeof f === 'string'))) return null;
+    if (s.flags !== undefined && (!Array.isArray(s.flags) || s.flags.length > 64 || !s.flags.every((f: unknown) => typeof f === 'string' && f.length <= 60))) return null;
+    if (!validTeammateSave(s) || !validOfficeSave(s)) return null;
     for (const key of ['relationships', 'names', 'faces', 'cooldowns', 'reports', 'reviewScores']) {
       if (s[key] === undefined) continue;
       if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) return null;
@@ -98,8 +133,12 @@ export function loadGame(raw: string | null): GameState | null {
     for (const key of ['playerColor', 'playerSkin']) if (s[key] && !/^#[0-9a-f]{6}$/i.test(s[key])) return null;
     const restored = { ...base, ...s, relationships: { ...base.relationships, ...s.relationships }, hidden: false, hiddenTime: 0 };
     for (const key of ['energy', 'stress', 'bladder', 'heat', 'reputation', 'influence'] as const) restored[key] = clamp(restored[key]);
+    for (const id of Object.keys(restored.relationships)) restored.relationships[id] = clamp(restored.relationships[id]);
     restored.completed = [...new Set(restored.completed)];
     restored.day = Math.max(1, Math.floor(restored.day));
+    restored.departed = [...new Set(restored.departed)];
+    restored.inheritedWork = Math.max(0, Math.min(COLLEAGUES.length, Math.floor(restored.inheritedWork)));
+    if (restored.event && !eventById(restored.event)) restored.event = null;
     return restored;
   } catch { return null; }
 }
@@ -138,20 +177,41 @@ function agentShipAction(s: GameState): Action {
   if (s.agent?.status !== 'ready') {
     return act('agent-ship', 'Merge the agent’s branch', 'Available once the agent has a branch you are willing to put your name on.', 'NEEDS A BRANCH', true);
   }
-  const verdict = agentVerdict(s.agent, s.teamTrust < 40);
-  return act('agent-ship', 'Merge the agent’s branch', `${verdict.label} · ${verdict.summary}`, verdict.label);
+  const verdict = agentVerdict(s.agent, s.teamTrust < 40), reviewer = reviewerFor(s);
+  const approval = reviewer ? `${nameOf(s, reviewer)} is willing to approve it.` : 'Nobody is willing to review it, so this would be a self-approval.';
+  return act('agent-ship', reviewer ? 'Merge the agent’s branch' : 'Self-approve the agent’s branch', `${verdict.label} · ${verdict.summary} ${approval}`, reviewer ? verdict.label : 'SELF-APPROVED');
 }
+
+/** Other people's branches. Ignoring the queue is also a decision, with its own bill. */
+function reviewQueueAction(s: GameState): Action {
+  const waiting = openPrs(s);
+  if (!waiting.length) {
+    const handled = s.prs.filter(pr => pr.status !== 'open').length;
+    return act('pr-queue', 'Your review queue is empty', handled ? `${handled} review${handled > 1 ? 's' : ''} handled today. Somebody is unblocked because of you.` : 'Nobody has asked you for a review today.', 'CLEAR', true);
+  }
+  const risky = waiting.some(pr => pr.risk === 'risky');
+  return act('pr-queue', `Review the queue · ${waiting.length} waiting`, `${nameOf(s, waiting[0].author)} opened ${waiting[0].key} and is blocked on you.${risky ? ' One of these deserves a careful read.' : ''}`, `${waiting.length} OPEN`);
+}
+
+const shipLabel = (s: GameState) => {
+  const reviewer = reviewerFor(s);
+  return reviewer ? `Ship a tested fix · ${nameOf(s, reviewer)} approves it` : 'Self-approve and ship a tested fix';
+};
 
 export function actionsFor(s: GameState, target: StationId | string): Action[] {
   const done = (id: MissionId) => s.completed.includes(id);
   const cooling = (id: string) => (s.cooldowns[id] ?? 0) > s.elapsed;
   const home = s.workplace === 'home';
   switch (target) {
+    case 'standup': return standupActions(s);
     case 'desk': return [
       agentConsoleAction(s),
       agentShipAction(s),
+      reviewQueueAction(s),
       act('review-patch', 'Review the AI-generated patch', 'The cache key ignores the customer ID. What could go wrong?', s.reviewed ? 'REVIEWED' : 'CODE REVIEW', s.reviewed),
-      act('ship', 'Ship a tested fix', s.teamTrust < 40 ? 'Low team trust makes your impact harder to get recognized.' : 'Real work. Measurable impact. Suspiciously few slides.', s.teamTrust < 40 ? '+12 REP' : '+18 REP', !s.reviewed || done('ship')),
+      act('ship', shipLabel(s), s.teamTrust < 40 ? 'Low team trust makes your impact harder to get recognized.' : 'Real work. Measurable impact. Suspiciously few slides.', reviewerFor(s) ? (s.teamTrust < 40 ? '+12 REP' : '+18 REP') : 'SELF-APPROVED', !s.reviewed || done('ship')),
+      act('rubber-duck', 'Explain it out loud to the rubber duck', 'The duck has no opinions, no calendar, and a remarkable debugging record.', '−STRESS', cooling('rubber-duck')),
+      act('write-runbook', 'Write the runbook nobody asked for', 'Symptoms, dashboards, the three commands, and the thing that looks broken but is fine.', '+TRUST', s.flags.includes('runbook')),
       act('slop', 'Approve all 800 generated lines', 'Fast delivery. Slow consequences. Skips the actual review.', '+HEAT', done('ship') || cooling('slop')),
       act('pip-work', 'Document your PIP deliverable', 'Write evidence, request feedback, and close a measurable task.', s.pip ? `${s.pipWork}/3 DONE` : 'PIP ONLY', !s.pip || cooling('pip-work')),
       act('idle', 'Set status to “deep work”', 'Take a breather. Managers may interpret the silence creatively.', '+ENERGY', cooling('idle')),
@@ -199,46 +259,71 @@ export function actionsFor(s: GameState, target: StationId | string): Action[] {
     case 'bathroom': return [act('bathroom', 'Take care of actual business', 'An essential dependency. Finally, a private meeting.', 'RESET URGENCY', cooling('bathroom'))];
     case 'rooftop': return [
       act('network', 'Have an off-the-record conversation', 'A warm connection outside the org chart. Keep it mutual.', '+TRUST', cooling('network')),
-      act('jump', '跳槽 · Take a competitor’s offer', 'Requires 65 reputation. New company, fresh day, +200 credits.', 'CAREER MOVE', s.reputation < 65),
+      act('jump', '跳槽 · Take a competitor’s offer', s.flags.includes('warm-offer') ? 'A recruiter already named a band today, so 50 reputation is enough. New company, fresh day, +200 credits.' : 'Requires 65 reputation, or a warm introduction. New company, fresh day, +200 credits.', s.flags.includes('warm-offer') ? 'WARM OFFER' : 'CAREER MOVE', s.reputation < (s.flags.includes('warm-offer') ? 50 : 65)),
       act('leak', 'Sell a fictional corporate secret', 'A story-only choice: immediate money, audit heat, lost trust.', '+120 CREDITS', cooling('leak')),
     ];
     case 'exit': return [act('end-day', 'Clock out & see your day in review', 'Bank your progress. The office will survive without you.', 'END SHIFT')];
-    default: {
-      if (!COLLEAGUES.some(c => c.id === target)) return [];
-      const unavailable = s.reports[target] === 'laid-off';
-      return [
-        act(`talk:${target}`, 'Ask how they’re actually doing', 'A small conversation that is not a status update.', '+TRUST', unavailable || cooling(`talk:${target}`)),
-        act(`gossip:${target}`, 'Trade a little office gossip', 'Learn the unofficial org chart. Someone might hear.', '+INFLUENCE', unavailable || cooling(`gossip:${target}`)),
-        act(`smirk:${target}`, 'Deploy the passive-aggressive smirk', 'Zero words. Surprisingly high communication overhead.', '+HEAT', unavailable || cooling(`smirk:${target}`)),
-      ];
-    }
+    default:
+      return COLLEAGUES.some(c => c.id === target) ? teammateActions(s, target) : [];
   }
+}
+
+/**
+ * Somebody has to put their name next to yours. Who is willing depends entirely on
+ * how you have treated them — including whether you read their code this morning.
+ */
+function approveMerge(s: GameState): { reviewer: string | null; note: string } {
+  const reviewer = reviewerFor(s);
+  if (reviewer) {
+    s.relationships[reviewer] = clamp(s.relationships[reviewer] + 2);
+    return { reviewer, note: `${nameOf(s, reviewer)} read it and approved it.` };
+  }
+  effect(s, { reputation: -6, heat: 12 });
+  adjustTeam(s, -3, -2);
+  if (isPresent(s, 'morgan')) remember(s, 'morgan', 'You self-approved a production merge because nobody would review it.', -4);
+  return { reviewer: null, note: 'Nobody on the team was willing to review it, so you approved your own merge. −6 reputation, +12 heat.' };
 }
 
 export function applyAction(s: GameState, target: string, action: string, ratings?: Record<string, number>): Outcome {
   const available = actionsFor(s, target).find(a => a.id === action);
   if (!available || available.disabled) return { text: 'That action is not available yet.', tone: 'info' };
+  const standup = resolveStandup(s, action);
+  if (standup) {
+    if (s.standup === 'done') complete(s, 'standup');
+    s.lastResult = standup.text;
+    return standup;
+  }
+  const ritual = resolveDeskRitual(s, action);
+  if (ritual) { s.lastResult = ritual.text; return ritual; }
   let text = '', tone: Outcome['tone'] = 'good';
   const cooldown = (seconds = 40) => { s.cooldowns[action] = s.elapsed + seconds; };
   switch (action) {
     case 'agent-console': s.agent ??= newAgentSession(s.day); text = `Agent console open: ${ticketOf(s.agent).key}. Enter runs the next turn.`; tone = 'info'; break;
     case 'agent-ship': {
       const session = s.agent!, verdict = agentVerdict(session, s.teamTrust < 40);
+      const approval = approveMerge(s);
       session.status = 'shipped'; s.agentShipped++; s.agentTokens += session.tokens;
       effect(s, { reputation: verdict.reputation, heat: verdict.heat, energy: -5, stress: verdict.tier === 'broken' ? 12 : -4 });
       market(s, verdict.market); s.credits += verdict.credits;
       if (verdict.tier === 'broken') {
         s.incident = 'active'; s.incidentRemaining = incidentWindow(s); tone = 'bad';
-        text = `${verdict.summary} ${s.workplace === 'home' ? 'Open the remote incident console.' : 'Head to the server room.'} You accepted ${session.accepts} agent turns and reviewed ${session.reviews}.`;
+        text = `${verdict.summary} ${s.workplace === 'home' ? 'Open the remote incident console.' : 'Head to the server room.'} You accepted ${session.accepts} agent turns and reviewed ${session.reviews}. ${approval.note}`;
       } else {
         complete(s, 'ship'); s.score += 60;
-        text = `${ticketOf(session).key} merged. ${verdict.summary} ${verdict.reputation > 0 ? `+${verdict.reputation} reputation, ` : ''}+${verdict.credits} credits after ${session.turn} turns and ${session.tokens}k tokens.`;
-        if (verdict.tier === 'passable') tone = 'info';
+        text = `${ticketOf(session).key} merged. ${approval.note} ${verdict.summary} ${verdict.reputation > 0 ? `+${verdict.reputation} reputation, ` : ''}+${verdict.credits} credits after ${session.turn} turns and ${session.tokens}k tokens.`;
+        if (verdict.tier === 'passable' || !approval.reviewer) tone = 'info';
       }
       break;
     }
+    case 'pr-queue': text = 'Opening the review queue.'; tone = 'info'; break;
     case 'review-patch': s.reviewed = true; effect(s, { energy: -5, stress: 3 }); text = 'Caught it: the cache leaked results across accounts. You added a tenant-scoped key and a regression check.'; break;
-    case 'ship': { const reward = s.teamTrust < 40 ? 12 : 18; complete(s, 'ship'); effect(s, { reputation: reward, energy: -8, heat: -8 }); market(s, 3.7); s.credits += 40; text = `A tested patch is live. Customers notice nothing. That is the achievement. +${reward} reputation, +40 credits.`; break; }
+    case 'ship': {
+      const reward = s.teamTrust < 40 ? 12 : 18, approval = approveMerge(s);
+      complete(s, 'ship'); effect(s, { reputation: reward, energy: -8, heat: -8 }); market(s, 3.7); s.credits += 40;
+      text = `A tested patch is live. ${approval.note} Customers notice nothing. That is the achievement. +${reward} reputation, +40 credits.`;
+      if (!approval.reviewer) tone = 'info';
+      break;
+    }
     case 'slop': effect(s, { heat: 22, reputation: -8, stress: 12 }); s.incident = 'active'; s.incidentRemaining = incidentWindow(s); market(s, -6); cooldown(); tone = 'bad'; text = `The AI patch broke checkout. Production is paging. You can still fix this—${s.workplace === 'home' ? 'open the remote incident console.' : 'head to the server room.'}`; break;
     case 'pip-work': s.pipWork++; effect(s, { energy: -7, reputation: 4 }); cooldown(20); text = `PIP evidence ${s.pipWork}/3 documented. Clear scope, real result, written feedback.`; if (s.pipWork >= 3) { s.pip = 0; s.flags.push('pip-complete'); effect(s, { reputation: 12, heat: -25 }); s.score += 200; text = 'PIP completed. Three documented outcomes beat a vague narrative. +12 reputation. You get to write the next chapter.'; } break;
     case 'idle': effect(s, { energy: 10, heat: 7, stress: -6 }); cooldown(); text = 'Your status is deep work. Your actual work is looking out the window. Energy restored; optics slightly worse.'; break;
@@ -247,7 +332,10 @@ export function applyAction(s: GameState, target: string, action: string, rating
     case 'team-checkin': s.freeTime -= 30; s.flags.push(action); adjustTeam(s, 3, 4); text = 'You asked what people need, not whether their status dot is green. +3 team trust, +4 team spirit. −30 personal minutes.'; break;
     case 'personal-time': s.freeTime -= 60; s.flags.push(action); s.happiness = clamp(s.happiness + 8); s.burnout = clamp(s.burnout - 3); effect(s, { stress: -8 }); text = 'An hour for a hobby, a walk, or someone you care about. +8 happiness, −3 burnout. Time well spent.'; break;
     case 'meeting-buzz': complete(s, 'meeting'); effect(s, { influence: 8, reputation: -4, stress: 8 }); text = 'Leadership loved the north star. Nobody can find it on the roadmap. +8 influence, −4 reputation.'; tone = 'info'; break;
-    case 'meeting-blame': complete(s, 'meeting'); effect(s, { heat: 10, reputation: -8, stress: -3 }); s.relationships.alex = clamp(s.relationships.alex - 20); text = 'The action item belongs to Alex now. So does a very clear memory of this meeting.'; tone = 'bad'; break;
+    case 'meeting-blame':
+      complete(s, 'meeting'); effect(s, { heat: 10, reputation: -8, stress: -3 }); adjustTeam(s, -3, -4);
+      remember(s, 'alex', 'You made your problem their action item, in front of the whole room.', -20, -6);
+      text = `The action item belongs to ${nameOf(s, 'alex')} now. So does a very clear memory of this meeting, and so does everyone who watched it happen.`; tone = 'bad'; break;
     case 'clan-noodle': case 'clan-salad': case 'clan-coffee': {
       s.clan = action === 'clan-noodle' ? 'Builders' : action === 'clan-salad' ? 'Networkers' : 'Night owls';
       complete(s, 'clan'); effect(s, { energy: 25, stress: -10, influence: s.clan === 'Networkers' ? 10 : 3, bladder: s.clan === 'Night owls' ? 22 : 10 });
@@ -291,8 +379,17 @@ export function applyAction(s: GameState, target: string, action: string, rating
       tone = discrepancy <= 1 ? 'good' : 'bad';
       break;
     }
-    case 'promote': s.reports.alex = 'promoted'; effect(s, { influence: -15, reputation: 10 }); s.relationships.alex = 95; market(s, 1); text = 'Alex is promoted. A real contributor gets real recognition. Team trust rises.'; break;
-    case 'layoff': s.reports.alex = 'laid-off'; effect(s, { reputation: -22, stress: 15 }); s.relationships.alex = 0; market(s, 5); text = 'Headcount reduced. The stock pops. Remaining staff inherit the work, and the silence.'; tone = 'bad'; break;
+    case 'promote':
+      s.reports.alex = 'promoted'; effect(s, { influence: -15, reputation: 10 }); adjustTeam(s, 5, 6);
+      remember(s, 'alex', 'You spent your own influence to get them promoted.', 45, 6);
+      s.relationships.alex = 95; market(s, 1);
+      text = `${nameOf(s, 'alex')} is promoted. A real contributor gets real recognition, and the rest of the team updates its view of what gets rewarded here.`; break;
+    case 'layoff':
+      s.reports.alex = 'laid-off'; effect(s, { reputation: -22, stress: 15 }); adjustTeam(s, -12, -14);
+      s.inheritedWork++; s.relationships.alex = 0;
+      for (const peer of COLLEAGUES) if (peer.id !== 'alex' && isPresent(s, peer.id)) remember(s, peer.id, `You cut ${nameOf(s, 'alex')} to hit a margin target.`, -8);
+      market(s, 5);
+      text = 'Headcount reduced. The stock pops. The remaining staff inherit the work, the context, and the silence — and so do you.'; tone = 'bad'; break;
     case 'raise': effect(s, { reputation: 15, influence: -8 }); market(s, -2); cooldown(240); text = 'Compensation increased. Short-term margin dipped; the team can see a future here.'; break;
     case 'bathroom': s.bladder = 0; effect(s, { stress: -8 }); cooldown(15); text = 'Critical dependency resolved. No postmortem necessary.'; break;
     case 'network': effect(s, { influence: 8, stress: -9 }); s.relationships.sam = clamp(s.relationships.sam + 10); cooldown(75); text = 'An honest conversation above the org chart. Sam shares a contact—and an extremely good playlist.'; break;
@@ -301,11 +398,9 @@ export function applyAction(s: GameState, target: string, action: string, rating
     case 'end-day': text = 'Shift complete.'; break;
     default: {
       const [type, id] = action.split(':');
-      const name = s.names[id] || COLLEAGUES.find(c => c.id === id)?.name || 'Your colleague';
-      cooldown(30);
-      if (type === 'talk') { s.relationships[id] = clamp(s.relationships[id] + 12); effect(s, { stress: -5, reputation: 2 }); text = `${name}: “Honestly? I just want to build something useful and get home on time.” +12 trust.`; }
-      if (type === 'gossip') { effect(s, { influence: 5, heat: 5 }); s.relationships[id] = clamp(s.relationships[id] + 3); text = `${name}: “The reorg has a codename. That’s how you know nobody knows what it is.” +5 influence, +5 heat.`; tone = 'info'; }
-      if (type === 'smirk') { effect(s, { heat: 8, stress: -3 }); s.relationships[id] = clamp(s.relationships[id] - 10); text = `${name} noticed. This interaction will somehow make it into peer feedback.`; tone = 'bad'; }
+      const social = applySocialAction(s, type, id);
+      if (social) { s.lastResult = social.text; return social; }
+      text = 'That action is not available yet.'; tone = 'info';
     }
   }
   s.lastResult = text;
@@ -317,7 +412,7 @@ export function tick(s: GameState, dt: number, moving: boolean, sprinting: boole
   dt = clamp(dt, 0, 0.25);
   s.elapsed += dt;
   s.time = Math.min(23 * 60 + 59, s.time + dt * 0.8);
-  s.energy = clamp(s.energy - dt * (sprinting ? 0.42 : moving ? 0.055 : 0.025) * (1 + s.burnout / 100));
+  s.energy = clamp(s.energy - dt * (sprinting ? 0.42 : moving ? 0.055 : 0.025) * (1 + s.burnout / 100 + s.inheritedWork * 0.18));
   s.bladder = clamp(s.bladder + dt * 0.085);
   s.stress = clamp(s.stress + dt * ((s.bladder > 85 ? 0.18 : s.time > 1080 ? 0.055 : 0.007) + s.burnout * 0.0008));
   if (s.burnout >= 60) s.happiness = clamp(s.happiness - dt * 0.02);
@@ -345,6 +440,28 @@ export function tick(s: GameState, dt: number, moving: boolean, sprinting: boole
       events.push({ text: 'PIP deadline missed. You transferred teams with a reputation penalty. A fresh start is still a start.', tone: 'bad' });
     }
   }
+  // The working day interrupts you. That is most of what a working day is.
+  if (!s.event && s.eventQueue.length && s.elapsed >= s.nextEventAt && !s.pip && s.incident === 'stable') {
+    s.event = s.eventQueue.shift()!;
+    s.nextEventAt = s.elapsed + 150;
+    const event = eventById(s.event);
+    if (event) events.push({ text: `${event.title}. Press G when you are ready to deal with it.`, tone: 'info' });
+  }
+  if (s.standup === 'pending' && s.time > STANDUP_DEADLINE && !s.flags.includes('standup-closed')) {
+    s.flags.push('standup-closed');
+    events.push({ text: 'It is past 10:30. Standup happened without you, and nobody is quite sure what you are working on today. It will cost you at clock-out.', tone: 'bad' });
+  }
+  // A review you waved through does not stay waved through. If production is already
+  // on fire, the page waits its turn rather than being quietly forgotten.
+  if (s.pendingIncident > 0 && s.incident === 'stable') {
+    s.pendingIncident = Math.max(0, s.pendingIncident - dt);
+    if (s.pendingIncident === 0) {
+      s.incident = 'active'; s.incidentRemaining = incidentWindow(s);
+      effect(s, { stress: 12, heat: 6 }); market(s, -4);
+      events.push({ text: `${s.pendingIncidentPr || 'The PR you approved'} is paging. The change you approved without reading is now a production incident with your name in the approval log.`, tone: 'bad' });
+      s.pendingIncidentPr = '';
+    }
+  }
   if (s.incident === 'active' || s.incident === 'diagnosed') {
     s.incidentRemaining = Math.max(0, s.incidentRemaining - dt);
     if (s.incidentRemaining === 0) {
@@ -358,18 +475,40 @@ export function tick(s: GameState, dt: number, moving: boolean, sprinting: boole
 export function dailyScore(s: GameState) {
   const tier = s.agent?.status === 'shipped' ? agentVerdict(s.agent).tier : null;
   const agentBonus = tier === 'clean' ? 180 : tier === 'passable' ? 90 : tier === 'broken' ? -60 : 0;
-  return Math.round(s.completed.length * 150 + s.reputation * 4 + s.influence * 2 - s.heat * 2 + s.energy + agentBonus);
+  const reviewed = s.prs.filter(pr => pr.status === 'reviewed').length * 70;
+  const ignored = openPrs(s).length * 50;
+  const teamBonus = Math.round((s.teamTrust - 50) * 1.5 + (s.teamSpirit - 50));
+  return Math.round(s.completed.length * 150 + s.reputation * 4 + s.influence * 2 - s.heat * 2 + s.energy + agentBonus + reviewed - ignored + teamBonus);
 }
-export function nextDay(s: GameState) {
+
+/** Starts the next shift and reports what the closing one cost you socially. */
+export function nextDay(s: GameState): Outcome[] {
   const workplace = nextWorkplace(s);
-  s.lastDayScore = dailyScore(s); settleWorkday(s); s.day++; s.time = 540;
+  s.lastDayScore = dailyScore(s);
+  const consequences = settleTeammates(s);
+  const exposed = s.flags.includes('exposed');
+  settleWorkday(s); s.day++; s.time = 540;
   s.workplace = workplace; s.nextWorkplace = null;
   s.energy = 90 - s.burnout * 0.4; s.stress = clamp(s.stress - 35); s.bladder = 10; s.heat = clamp(s.heat - 35);
   s.completed = []; s.reviewed = false; s.hidden = false; s.hiddenTime = 0; s.idleTime = 0;
   s.incident = 'stable'; s.incidentRemaining = 150; s.pip = 0; s.pipWork = 0;
   s.cooldowns = {}; s.mining = false; s.reports = {}; s.reviewScores = {}; s.flags = [];
   s.agent = null; // A new day, a new ticket, a fresh context window.
+  s.standup = 'pending'; s.approver = '';
+  s.pendingIncident = 0; s.pendingIncidentPr = '';
+  // Interruptions arrive a little way into the shift, not at 09:00:01.
+  s.event = null; s.nextEventAt = s.elapsed + 60;
   beginWorkday(s);
+  s.prs = newReviewQueue(s);
+  s.eventQueue = newEventQueue(s.day, s.workplace);
+  // Somebody left, and their work did not leave with them.
+  s.freeTime = Math.max(0, s.freeTime - 15 * s.inheritedWork);
+  // You opened a window instead of sending them home. Whatever they had, it travels.
+  if (exposed) {
+    s.energy = clamp(s.energy - 14); s.stress = clamp(s.stress + 8);
+    consequences.push({ text: 'You wake up with whatever your colleague had. Opening a window was not, in the end, a public-health strategy. −14 energy, +8 stress.', tone: 'bad' });
+  }
+  return consequences;
 }
 
 export function performanceLabel(s: GameState) {

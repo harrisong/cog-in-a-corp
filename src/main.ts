@@ -1,9 +1,12 @@
 import './style.css';
 import './work-life.css';
 import './agent.css';
+import './office.css';
 import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning, newAgentSession, reviewBranch, ticketOf, type AgentChoice } from './agent';
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
+import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, clamp, dailyScore, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
+import { MOOD_LINES, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
 import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, type WorkSchedule, type Workplace } from './work-life';
 import { OfficeWorld } from './world';
 import { OfficeAudio } from './audio';
@@ -33,6 +36,13 @@ const icons: Record<string, string> = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h2m4 0h2m-8 3h2"/>',
   home: '<path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/>',
   terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+  review: '<path d="M4 4h11l5 5v11H4z"/><path d="M15 4v5h5M8 13h8m-8 3h5"/>',
+  bell: '<path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10.5 20a2 2 0 0 0 3 0"/>',
+  memory: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M3 12h2m14 0h2"/>',
+};
+const timeLabel = (minutes: number) => {
+  const hour = Math.floor(minutes / 60), minute = Math.floor(minutes % 60);
+  return `${String(hour > 12 ? hour - 12 : hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 };
 const icon = (name: string, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.cog}</svg>`;
 let saved: GameState | null = null;
@@ -56,8 +66,10 @@ $('#app').innerHTML = `
   <div class="vignette"></div>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Cog in a Corp home">${icon('cog', 'brand-symbol')}<span>cog<span class="brand-light"> in a </span>corp<small>A WORKPLACE SURVIVAL SANDBOX</small></span></a>
-    <div class="top-location"><span class="live-dot"></span><span id="campus-label">MONOLITH / RAINIER CAMPUS</span><span class="top-divider"></span><span class="build-label">0.2 / THE HYBRID UPDATE</span></div>
+    <div class="top-location"><span class="live-dot"></span><span id="campus-label">MONOLITH / RAINIER CAMPUS</span><span class="top-divider"></span><span class="build-label">0.3 / THE TEAMMATES UPDATE</span></div>
     <nav class="top-actions" aria-label="Game tools">
+      <button class="icon-button attention hidden" id="event-btn" title="Something needs your attention (G)" aria-label="Something needs your attention">${icon('bell')}</button>
+      <button class="icon-button hidden" id="review-btn" title="Code review queue (R)" aria-label="Code review queue"><span class="review-count" id="review-count">0</span>${icon('review')}</button>
       <button class="icon-button" id="planner-btn" title="Work-life planner (B)" aria-label="Work-life planner" disabled>${icon('calendar')}</button>
       <button class="icon-button" id="music-btn" title="Original ambient music" aria-label="Turn on ambient music" aria-pressed="false">${icon('music')}</button>
       <button class="icon-button" id="help-btn" title="How to play (H)" aria-label="How to play">${icon('help')}</button>
@@ -135,7 +147,7 @@ $('#app').innerHTML = `
     <div id="incident-banner" class="incident-banner hidden" role="status"></div>
     <div id="interaction" class="interaction hidden"><span class="keycap large">E</span><div><span class="eyebrow">YOU’RE IN RANGE</span><strong id="interaction-name"></strong><span id="interaction-subtitle"></span></div><button id="interact-btn" aria-label="Interact with nearby location">${icon('arrow')}</button></div>
     <div id="navigation" class="navigation"><span id="nav-icon">◇</span><span id="navigation-text">Your workstation</span><b id="navigation-distance">18m</b></div>
-    <div class="controls-bar"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd>SHIFT</kbd> SPRINT</span><span><kbd>E</kbd> INTERACT</span><span><kbd>C</kbd> HIDE</span><span>RIGHT DRAG <b>ORBIT</b></span><span>SCROLL <b>ZOOM</b></span></div>
+    <div class="controls-bar"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd>SHIFT</kbd> SPRINT</span><span><kbd>E</kbd> INTERACT</span><span><kbd>C</kbd> HIDE</span><span><kbd>R</kbd> REVIEWS</span><span><kbd>G</kbd> EVENT</span><span>RIGHT DRAG <b>ORBIT</b></span></div>
     <div class="touch-controls" aria-label="Touch movement"><button data-move="KeyW" aria-label="Move forward">↑</button><button data-move="KeyA" aria-label="Move left">←</button><button data-move="KeyS" aria-label="Move back">↓</button><button data-move="KeyD" aria-label="Move right">→</button></div>
   </main>
   <div id="toasts" aria-live="polite" aria-atomic="false"></div>
@@ -250,18 +262,41 @@ function targetInfo(id: string) {
   const npc = COLLEAGUES.find(c => c.id === id)!;
   return { name: state?.names[id] || npc.name, subtitle: `${npc.role} · ${state?.workplace === 'home' ? 'Remote call' : npc.personality}`, color: npc.color, marker: 'PEER' };
 }
+/** What this person remembers about you, and what their day looks like. */
+function teammatePanel(id: string) {
+  if (!state) return '';
+  const relationship = Math.round(state.relationships[id] ?? 50);
+  const notes = state.memory[id] ?? [];
+  const favor = state.favors[id] ?? 0;
+  const gone = state.departed.includes(id);
+  const laidOff = state.reports[id] === 'laid-off';
+  const band = relationship >= 70 ? 'strong' : relationship >= 40 ? 'workable' : 'damaged';
+  return `
+    <div class="relationship"><span>RELATIONSHIP</span><div class="stat-track"><i style="width:${relationship}%"></i></div><b>${relationship} / 100</b></div>
+    ${gone || laidOff ? `<div class="context-banner danger">${icon('people')} ${gone ? 'They resigned. Their tickets are on your plate and this conversation is no longer available.' : 'You cut this role. There is nobody at this desk.'}</div>` : `
+      <div class="teammate-state">
+        <span class="mood-chip ${band}">${escape(moodOf(state, id).toUpperCase())}</span>
+        <span>${escape(MOOD_LINES[moodOf(state, id)])}</span>
+        ${favor ? `<span class="favor-chip">${favor} FAVOUR${favor > 1 ? 'S' : ''} OWED TO YOU</span>` : ''}
+      </div>
+      ${notes.length ? `<div class="memory-list"><span class="eyebrow">${icon('memory')} WHAT THEY REMEMBER</span>${notes.map(note => `<p>${escape(note)}</p>`).join('')}</div>` : `<div class="memory-list empty"><span class="eyebrow">${icon('memory')} WHAT THEY REMEMBER</span><p>Nothing in particular yet. Everything you do from here is the first entry.</p></div>`}
+    `}`;
+}
+
 function interaction(target: string) {
   if (!state) return;
   activeTarget = target;
   const info = targetInfo(target), colleague = COLLEAGUES.find(c => c.id === target);
   const actions = actionsFor(state, target);
   showModal(`${modalHeader(`${colleague ? 'A FELLOW COG' : `${state.workplace === 'home' ? 'HOME' : 'FLOOR 04'} / ${info.marker}`} <span class="paused-label">TIME PAUSED</span>`, escape(info.name), escape(info.subtitle))}
-    ${colleague ? `<div class="relationship"><span>RELATIONSHIP</span><div class="stat-track"><i style="width:${state.relationships[target]}%"></i></div><b>${state.relationships[target]} / 100</b></div>` : ''}
+    ${colleague ? teammatePanel(target) : ''}
+    ${target === 'standup' ? `<div class="context-banner ${standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? 'Today’s standup is done. Fifteen minutes, spent.' : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
+    ${target === 'desk' && openPrs(state).length ? `<div class="context-banner">${icon('review')} ${openPrs(state).length} review${openPrs(state).length > 1 ? 's' : ''} waiting on you — ${openPrs(state).map(pr => escape(`${pr.key} (${nameOf(state!, pr.author)})`)).join(', ')}.</div>` : ''}
     ${target === 'server' && state.incident !== 'stable' ? `<div class="context-banner ${state.incident === 'resolved' ? '' : 'danger'}">${icon('bolt')} ${state.incident === 'resolved' ? 'Service restored. You saved the day.' : `SEV-1 · ${Math.ceil(state.incidentRemaining)}s remaining · ${state.incident === 'diagnosed' ? 'Root cause isolated. Roll back.' : 'Diagnosis required.'}`}</div>` : ''}
     ${target === 'desk' && state.pip ? `<div class="context-banner danger">PIP · ${Math.ceil(state.pip)}s remaining · ${state.pipWork}/3 deliverables</div>` : ''}
     ${target === 'desk' && state.agent && state.agent.status !== 'shipped' ? `<div class="context-banner ${state.agent.slop > 60 ? 'danger' : ''}">${icon('terminal')} ${ticketOf(state.agent).key} · turn ${state.agent.turn} · ${Math.round(state.agent.progress)}% done · ${Math.round(state.agent.slop)}% of the diff unreviewed${state.agent.pending ? ' · the agent is waiting on a decision' : ''}</div>` : ''}
     <div class="action-list">${actions.map(a => `<button class="action-card" data-action="${a.id}" ${a.disabled ? 'disabled' : ''}><span><strong>${escape(a.label)}</strong><small>${escape(a.description)}</small></span><span class="action-tag">${a.disabled ? ((state!.cooldowns[a.id] || 0) > state!.elapsed ? `WAIT ${Math.ceil(state!.cooldowns[a.id] - state!.elapsed)}s` : 'UNAVAILABLE') : a.tag || 'CHOOSE'} ${icon('arrow')}</span></button>`).join('')}</div>
-    ${target === 'meeting' && state.workplace === 'home' ? `<div class="remote-contacts"><span class="eyebrow">CALL A TEAMMATE</span>${COLLEAGUES.filter(c => state!.reports[c.id] !== 'laid-off').map(c => `<button class="secondary-button" data-contact="${c.id}">${icon('chat')} ${escape(state!.names[c.id] || c.name)}</button>`).join('')}</div>` : ''}
+    ${target === 'meeting' && state.workplace === 'home' ? `<div class="remote-contacts"><span class="eyebrow">CALL A TEAMMATE</span>${present(state).map(c => `<button class="secondary-button" data-contact="${c.id}">${icon('chat')} ${escape(nameOf(state!, c.id))}</button>`).join('')}</div>` : ''}
     <div class="modal-bottom"><span>${icon('eye')} Every choice has an org-chart-shaped consequence.</span><button class="text-button" data-close>BACK TO WORK <kbd>ESC</kbd></button></div>`);
 }
 function interact() { if (state && nearest && !modal.open) interaction(nearest); }
@@ -270,8 +305,7 @@ $('#interaction').addEventListener('click', e => { if (!(e.target as HTMLElement
 
 function updateHud() {
   if (!state) return;
-  const hour = Math.floor(state.time / 60), minute = Math.floor(state.time % 60);
-  $('#time-label').textContent = `${String(hour > 12 ? hour - 12 : hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
+  $('#time-label').textContent = timeLabel(state.time);
   $('#day-label').textContent = `DAY ${String(state.day).padStart(2, '0')} / ${['MONDAY, AGAIN.', 'TUESDAY. STILL HERE.', 'WEDNESDAY. HALFWAY.', 'THURSDAY. ALMOST.', 'FRIDAY. DON’T DEPLOY.'][(state.day - 1) % 5]}`;
   $('#employee-name').textContent = state.name; $('#avatar-mini').textContent = state.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
   $('#role-label').textContent = ROLES[state.role].short;
@@ -298,8 +332,8 @@ function updateHud() {
   const points = state.stockHistory.map((n, i) => `${i / Math.max(1, state!.stockHistory.length - 1) * 180},${30 - (n - min) / (max - min) * 28}`).join(' ');
   $('#stock-line').setAttribute('points', points);
   $('#stock-fill').setAttribute('d', `M0 34 L${points.replaceAll(' ', ' L')} L180 34 Z`);
-  $('#mission-count').textContent = `${state.completed.length} OF 6`;
-  $('#mission-progress-bar').style.width = `${state.completed.length / 6 * 100}%`;
+  $('#mission-count').textContent = `${state.completed.length} OF ${MISSIONS.length}`;
+  $('#mission-progress-bar').style.width = `${state.completed.length / MISSIONS.length * 100}%`;
   $('#mission-list').innerHTML = missionsFor(state.workplace).map((m, i) => `<button class="mission-item ${state!.completed.includes(m.id) ? 'complete' : ''} ${trackedMission === m.id ? 'tracked' : ''}" data-track="${m.id}"><span class="mission-number">${state!.completed.includes(m.id) ? icon('check') : `0${i + 1}`}</span><span>${m.title}</span>${trackedMission === m.id ? '<i class="tracking-dot"></i>' : ''}</button>`).join('');
   const watchedLabel = state.hidden ? `${state.workplace === 'home' ? 'DO NOT DISTURB' : 'HIDDEN'} · ${Math.floor(state.hiddenTime)}s` : wasWatched ? 'MANAGEMENT HAS LINE OF SIGHT' : state.heat > 55 ? 'YOUR NAME IS IN A DOCUMENT' : state.workplace === 'home' ? 'NO COMMUTE. STILL CONNECTED.' : 'FLYING UNDER THE RADAR';
   $('#watch-status span').textContent = watchedLabel;
@@ -309,20 +343,30 @@ function updateHud() {
   if (state.pip) banners.push(`PIP · ${Math.ceil(state.pip)}s · ${state.pipWork}/3 DELIVERABLES`);
   if (state.agent?.pending) banners.push(`AGENT WAITING ON YOU · ${ticketOf(state.agent).key}`);
   else if (state.agent?.status === 'ready') banners.push(`AGENT BRANCH READY · ${agentVerdict(state.agent, state.teamTrust < 40).label}`);
+  const waitingReviews = openPrs(state).length;
+  $('#event-btn').classList.toggle('hidden', !state.event);
+  $('#event-btn').setAttribute('title', state.event ? `${activeEvent(state)?.title} (G)` : 'Nothing needs your attention');
+  $('#review-btn').classList.toggle('hidden', !waitingReviews);
+  $('#review-count').textContent = String(waitingReviews);
+  if (state.event) banners.push(`${activeEvent(state)?.title.toUpperCase()} · PRESS G`);
+  if (standupOpen(state)) banners.push(`STANDUP OPEN UNTIL 10:30 · ${timeLabel(state.time)}`);
+  if (state.pendingIncident > 0) banners.push(`${state.pendingIncidentPr || 'AN APPROVED PR'} IS DEGRADING · ${Math.ceil(state.pendingIncident)}s`);
+  if (openPrs(state).length) banners.push(`${openPrs(state).length} REVIEW${openPrs(state).length > 1 ? 'S' : ''} BLOCKING SOMEBODY`);
   if (state.bladder > 85) banners.push('BIO BREAK REQUIRED · FIND THE BLUE MARKER');
   $('#incident-banner').classList.toggle('hidden', !banners.length);
   $('#incident-banner').textContent = banners.join(' / ');
+  const total = MISSIONS.length, allDone = state.completed.length === total;
   const mission = MISSIONS.find(m => m.id === trackedMission)!;
-  const station = stationsFor(state.workplace).find(s => s.id === (state!.completed.length === 6 ? 'exit' : mission.station))!;
+  const station = stationsFor(state.workplace).find(s => s.id === (allDone ? 'exit' : mission.station))!;
   const distance = Math.hypot(world.position.x - station.x, world.position.z - station.z);
-  $('#navigation-text').textContent = state.completed.length === 6 ? `All done. ${state.workplace === 'home' ? 'Close the laptop.' : 'Clock out at the elevators.'}` : station.name;
+  $('#navigation-text').textContent = allDone ? `All done. ${state.workplace === 'home' ? 'Close the laptop.' : 'Clock out at the elevators.'}` : station.name;
   $('#navigation-distance').textContent = `${Math.round(distance)}m`;
   $('#coords').textContent = `${state.clan || 'UNAFFILIATED'}`.toUpperCase();
 }
 
 function openJournal() {
   if (!state) return;
-  showModal(`${modalHeader('YOUR PERSONAL ROADMAP', 'The Monday agenda.', 'Six ways to leave this place slightly better—or at least more interesting.')}
+  showModal(`${modalHeader('YOUR PERSONAL ROADMAP', 'The Monday agenda.', `${MISSIONS.length} ways to leave this place slightly better—or at least more interesting.`)}
     <div class="journal-grid">${missionsFor(state.workplace).map((m, i) => `<button class="journal-card ${state!.completed.includes(m.id) ? 'done' : ''}" data-journal-track="${m.id}"><span class="eyebrow">${state!.completed.includes(m.id) ? '✓ COMPLETE' : `SIDE QUEST 0${i + 1}`}</span><h3>${m.title}</h3><p>${m.text}</p><span class="reward">${m.reward} ${icon('arrow')}</span></button>`).join('')}</div>
     <div class="context-banner">Free roam is the point. Try different decisions, switch roles, or clock out whenever you want.</div>`, true);
 }
@@ -339,8 +383,11 @@ $('#map-btn').addEventListener('click', openMap);
 
 function openHelp() {
   showModal(`${modalHeader('EMPLOYEE ONBOARDING / THE USEFUL PART', 'A quick orientation.', 'Corporate survival is a contact sport. Start with the controls.')}
-    <div class="help-grid"><div><kbd>W A S D</kbd><span>Move relative to the camera</span></div><div><kbd>SHIFT</kbd><span>Sprint (costs energy and attracts managers)</span></div><div><kbd>E</kbd><span>Interact near glowing room markers or colleagues</span></div><div><kbd>C</kbd><span>Hide near a focus pod; move to leave cover</span></div><div><kbd>RIGHT DRAG</kbd><span>Orbit the camera · scroll to zoom</span></div><div><kbd>J / M / TAB</kbd><span>Mission journal / floor map / character editor</span></div><div><kbd>H / ESC</kbd><span>Help / pause menu</span></div></div>
-    <h3>How to survive your first shift</h3><ol class="help-steps"><li>Go to your workstation. Open the agent console and press <kbd>ENTER</kbd> until the ticket is done — or review the patch by hand and ship it yourself.</li><li>Explore the café, meeting room, and executive office for side quests.</li><li>Find a focus pod. Hide for 10 seconds to get off the radar.</li><li>Visit Production for a timed incident. Diagnose before rolling back.</li><li>Watch your energy, stress, and bathroom urgency. Take breaks.</li><li>Clock out at the elevators to see your score and start another day.</li></ol>
+    <div class="help-grid"><div><kbd>W A S D</kbd><span>Move relative to the camera</span></div><div><kbd>SHIFT</kbd><span>Sprint (costs energy and attracts managers)</span></div><div><kbd>E</kbd><span>Interact near glowing room markers or colleagues</span></div><div><kbd>C</kbd><span>Hide near a focus pod; move to leave cover</span></div><div><kbd>G</kbd><span>Deal with whatever the office just threw at you</span></div><div><kbd>R</kbd><span>Open your code-review queue from anywhere</span></div><div><kbd>RIGHT DRAG</kbd><span>Orbit the camera · scroll to zoom</span></div><div><kbd>J / M / TAB</kbd><span>Mission journal / floor map / character editor</span></div><div><kbd>H / ESC</kbd><span>Help / pause menu</span></div></div>
+    <h3>How to survive your first shift</h3><ol class="help-steps"><li>Get to the standup huddle (pink marker) before <strong>10:30</strong>. Naming a real blocker, or someone else’s, is worth more than “no blockers”.</li><li>Go to your workstation. Open the agent console and press <kbd>ENTER</kbd> until the ticket is done — or review the patch by hand and ship it yourself.</li><li>Clear your review queue with <kbd>R</kbd>. Reading a risky PR properly is the single highest-trust thing you can do all day.</li><li>Explore the café, meeting room, and executive office for side quests.</li><li>Find a focus pod. Hide for 10 seconds to get off the radar.</li><li>Visit Production for a timed incident. Diagnose before rolling back.</li><li>Watch your energy, stress, and bathroom urgency. Take breaks.</li><li>Clock out at the elevators to see your score and start another day.</li></ol>
+    <div class="context-banner">${icon('review')} <strong>Reviews are a relationship, not a rota.</strong> Approving a risky PR without reading it pages you later the same shift. Blocking a clean one over naming costs a day of somebody’s life. Reviews you never open cost trust at clock-out — and somebody has to approve <em>your</em> branch, which only happens if you have earned it.</div>
+    <div class="context-banner">${icon('people')} <strong>Teammates remember.</strong> Every colleague keeps a short list of what you did: pairing, credit, cover, apologies, smirks, blame, stolen work. Bad behaviour spreads to everyone else at reduced strength. Two consecutive shifts at rock-bottom trust and they resign — permanently — and their tickets become yours.</div>
+    <div class="context-banner">${icon('bell')} <strong>The day interrupts you.</strong> Twice a shift something happens that is not on the roadmap: cake, a fire drill, a red build with your name on it, a critical CVE, a recruiter, a reorg rumour. Press <kbd>G</kbd> to deal with it. Ignoring it is also an answer.</div>
     <div class="context-banner">${icon('terminal')} At your workstation, the coding agent does the typing. <kbd>ENTER</kbd> runs one turn; each turn costs three minutes, some energy, and a little unreviewed code. Stopping to review, compacting the context, or writing a part yourself costs more and breaks less. Merge a branch under 30% unreviewed and it is genuinely yours; over 60% and production finds out for you.</div>
     <div class="context-banner">${icon('calendar')} B opens your work-life planner. Pick office, WFH, or a 3/2 hybrid week. Calendar changes apply to the next shift. WFH gives +90 personal minutes and +10 happiness; prolonged remote runs build burnout and erode team connection.</div>
     <div class="context-banner">${icon('save')} Progress saves locally every five seconds. Menus pause simulation timers. Resume returns you to the entrance of your current workplace.</div>`);
@@ -354,8 +401,8 @@ function openMenu() {
 $('#menu-btn').addEventListener('click', openMenu);
 
 function openAbout() {
-  showModal(`${modalHeader('COG IN A CORP / 0.2 · THE HYBRID UPDATE', 'Small cog. Big ambitions.', 'An original, systems-driven satire about work, power, and the things a dashboard cannot measure.')}
-    <div class="prose"><p>This browser prototype is a playable foundation for the larger 3D game. It includes an explorable office, office politics, patrol stealth, meetings, food alliances, career choices, a stock simulation, and timed incident response.</p><p>The watercooler posts and all companies and characters are fictional. Broad themes draw on public workplace conversations, including Blind discussions about performance reviews, work–life balance, and promotion incentives. Anonymous reports are anecdotes, not verified claims.</p><p>Character expressions and personalities are individual traits. Campus variants change setting details and perks. The music is an original procedural loop called <em>Harbour After Hours</em>.</p><p>See <code>docs/GAME_DESIGN.md</code> for the full feature roadmap, and <code>docs/RESEARCH.md</code> for source links.</p></div>`);
+  showModal(`${modalHeader('COG IN A CORP / 0.3 · THE TEAMMATES UPDATE', 'Small cog. Big ambitions.', 'An original, systems-driven satire about work, power, and the things a dashboard cannot measure.')}
+    <div class="prose"><p>This browser prototype is a playable foundation for the larger 3D game. It includes an explorable office, a daily standup, a code-review queue with real consequences, teammates who remember what you did, unscripted office events, patrol stealth, meetings, food alliances, career choices, a stock simulation, and timed incident response.</p><p>The watercooler posts and all companies and characters are fictional. Broad themes draw on public workplace conversations, including Blind discussions about performance reviews, work–life balance, and promotion incentives. Anonymous reports are anecdotes, not verified claims.</p><p>Character expressions and personalities are individual traits. Campus variants change setting details and perks. The music is an original procedural loop called <em>Harbour After Hours</em>.</p><p>See <code>docs/GAME_DESIGN.md</code> for the full feature roadmap, and <code>docs/RESEARCH.md</code> for source links.</p></div>`);
 }
 
 function openCast() {
@@ -404,6 +451,8 @@ function openPlanner(fromReview = false) {
     <button class="primary-button" type="submit">Save next-shift plan ${icon('check')}</button></form>
     ${state.workHistory.length ? `<div class="work-history"><span class="eyebrow">RECENT SHIFTS</span>${state.workHistory.map((place, i) => `<span class="${place}">D${state!.day - state!.workHistory.length + i} · ${place === 'home' ? 'WFH' : 'OFFICE'}</span>`).join('')}</div>` : ''}`, true);
 }
+$('#event-btn').addEventListener('click', () => openEvent());
+$('#review-btn').addEventListener('click', () => openReviewQueue());
 $('#planner-btn').addEventListener('click', () => openPlanner());
 $('#worklife-btn').addEventListener('click', () => openPlanner());
 
@@ -419,9 +468,40 @@ function openScorecard() {
     <div class="context-banner">Evidence-aligned ratings earn trust. Arbitrary low scores and inflated ratings cost credibility. There is no required bottom bucket.</div><button class="primary-button" type="submit">Publish performance scores ${icon('check')}</button></form>`);
 }
 
+/** The day interrupting you: cake, drills, broken coffee, a recruiter, a red build. */
+function openEvent() {
+  if (!state) return;
+  const event = activeEvent(state);
+  if (!event) { toast({ text: 'Nothing is currently demanding your attention. Enjoy it.', tone: 'info' }); return; }
+  showModal(`${modalHeader(`${escape(event.tag)} / THE WORKING DAY <span class="paused-label">TIME PAUSED</span>`, escape(event.title), escape(event.text))}
+    <div class="action-list">${event.options.map(option => `<button class="action-card" data-event-option="${option.id}"><span><strong>${escape(option.label)}</strong><small>${escape(option.note)}</small></span><span class="action-tag">${escape(option.tag || 'CHOOSE')} ${icon('arrow')}</span></button>`).join('')}</div>
+    <div class="modal-bottom"><span>${icon('bell')} Nothing here is on the roadmap. All of it is the job.</span></div>`);
+}
+
+/** Other people's branches, and the four ways to handle a review request. */
+function openReviewQueue() {
+  if (!state) return;
+  activeTarget = 'desk';
+  const waiting = openPrs(state);
+  const handled = state.prs.filter(pr => pr.status !== 'open');
+  showModal(`${modalHeader('CODE REVIEW / YOUR QUEUE <span class="paused-label">TIME PAUSED</span>', 'Somebody is blocked on you.', 'Approving is instant, reading takes eleven minutes, and the difference shows up in production about a day later.')}
+    ${waiting.map(pr => `<div class="pr-card ${pr.risk}">
+      <div class="pr-head"><strong>${pr.key} · ${escape(pr.title)}</strong><span>${escape(nameOf(state!, pr.author))} · +${pr.lines} lines · ${moodOf(state!, pr.author) === 'blocked' ? 'BLOCKED AND WAITING' : 'OPEN'}</span></div>
+      <div class="pr-actions">
+        <button class="action-card" data-pr="${pr.id}" data-pr-choice="approve"><span><strong>LGTM 🚀</strong><small>Two minutes. They are unblocked. You have read the title.</small></span><span class="action-tag">FAST ${icon('arrow')}</span></button>
+        <button class="action-card" data-pr="${pr.id}" data-pr-choice="review"><span><strong>Actually read it</strong><small>Eleven minutes and five energy. You will find whatever is in there.</small></span><span class="action-tag">+TRUST ${icon('arrow')}</span></button>
+        <button class="action-card" data-pr="${pr.id}" data-pr-choice="block"><span><strong>Request changes · naming, mostly</strong><small>Twenty-three comments about variable names. They lose a day.</small></span><span class="action-tag">−TRUST ${icon('arrow')}</span></button>
+      </div>
+    </div>`).join('')}
+    ${handled.length ? `<div class="pr-history"><span class="eyebrow">${icon('check')} HANDLED TODAY</span>${handled.map(pr => `<span class="pr-chip ${pr.status}">${pr.key} · ${pr.status.toUpperCase()}</span>`).join('')}</div>` : ''}
+    ${!waiting.length ? `<div class="context-banner">${icon('check')} The queue is clear. Nobody on this team spent today waiting on you.</div>` : ''}
+    <div class="context-banner">${icon('review')} A review you wave through does not stay waved through. Risky changes you approve without reading page you later the same shift — with your name in the approval log.</div>`, true);
+}
+
 function agentConsoleBody() {
   const session = state!.agent!, ticket = ticketOf(session);
   const verdict = agentVerdict(session, state!.teamTrust < 40);
+  const approver = reviewerFor(state!);
   const prompt = session.pending ? AGENT_PROMPTS[session.pending] : null;
   const meter = (label: string, value: string, fill: number, cls = '') =>
     `<div class="${cls} ${fill > 60 ? 'high' : ''}"><span>${label}</span><b>${value}</b><div class="stat-track"><i style="width:${clamp(fill)}%"></i></div></div>`;
@@ -446,7 +526,7 @@ function agentConsoleBody() {
     ${session.status === 'running'
       ? `<button class="agent-continue" data-agent-choice="continue"><span><strong>${prompt ? escape(prompt.options[0].label) : 'Keep going · accept the next turn'}</strong><small>${prompt ? 'Accepting is the default. It usually is.' : 'One keypress, one agent turn. It costs three minutes and a little of you.'}</small></span><kbd>ENTER ⏎</kbd></button>
          <div class="agent-choices">${options}</div>`
-      : `<button class="agent-continue agent-done" data-agent-merge><span><strong>Merge ${ticket.key} · ${verdict.label}</strong><small>${escape(verdict.summary)}</small></span><kbd>SHIP ↗</kbd></button>
+      : `<button class="agent-continue agent-done" data-agent-merge><span><strong>Merge ${ticket.key} · ${verdict.label}</strong><small>${escape(verdict.summary)} ${approver ? escape(`${nameOf(state!, approver)} is willing to approve it.`) : 'Nobody is willing to review it — this would be a self-approval: −6 reputation, +12 heat.'}</small></span><kbd>SHIP ↗</kbd></button>
          ${session.status === 'ready' && session.slop > 0 ? `<div class="agent-choices"><button class="action-card" data-agent-review><span><strong>Read the branch before you merge it</strong><small>Eight minutes and some energy for roughly 18% less unreviewed code. Repeatable while the clock lasts.</small></span><span class="action-tag">LAST EXIT ${icon('arrow')}</span></button></div>` : ''}`}
     <p class="agent-footnote">Unreviewed code is the bill, not the feature. Over 60% and the branch takes production with it; under 30% and the diff is still something you can defend in a review.</p>
     <div class="modal-bottom"><span>${icon('terminal')} ${session.tokens}k tokens · ${session.turn} turns · ${Math.round(state!.energy)} energy left</span><button class="text-button" data-close>LEAVE IT RUNNING <kbd>ESC</kbd></button></div>`;
@@ -486,6 +566,23 @@ function agentTurn(choice: AgentChoice) {
   if (energyBefore >= 12 && state.energy < 12) toast({ text: 'You have supervised yourself into exhaustion. The agent is fine. You are not.', tone: 'info' });
 }
 
+/** What the people around you will carry into tomorrow, and what it will cost. */
+function teamDebrief() {
+  if (!state) return '';
+  const reviewed = state.prs.filter(pr => pr.status === 'reviewed');
+  const stamped = state.prs.filter(pr => pr.status === 'approved');
+  const blocked = state.prs.filter(pr => pr.status === 'blocked');
+  const ignored = openPrs(state);
+  const atRisk = present(state).filter(c => !c.manager && (state!.relationships[c.id] ?? 50) <= 20);
+  const lines = [
+    `${icon('review')} Reviews: ${reviewed.length} read properly, ${stamped.length} waved through, ${blocked.length} blocked, ${ignored.length} left open overnight.`,
+    `${icon('people')} Standup: ${state.standup === 'done' ? 'you showed up and said something true.' : 'missed — −4 team spirit, −2 team trust at clock-out.'}`,
+  ];
+  if (state.inheritedWork) lines.push(`${icon('bolt')} You are carrying the work of ${state.inheritedWork} ${state.inheritedWork > 1 ? 'people' : 'person'} who left. It costs energy every day and 15 personal minutes every morning.`);
+  if (atRisk.length) lines.push(`${icon('heart')} ${atRisk.map(c => escape(nameOf(state!, c.id))).join(' and ')} ${atRisk.length > 1 ? 'are' : 'is'} one more bad shift from resigning.`);
+  return `<div class="team-debrief ${ignored.length || state.standup !== 'done' || atRisk.length ? 'warn' : ''}">${lines.map(line => `<p>${line}</p>`).join('')}</div>`;
+}
+
 function endShift() {
   if (!state) return;
   const score = dailyScore(state), rating = score > 1200 ? 'Actually made an impact.' : score > 700 ? 'More than a status dot.' : 'You made it through.';
@@ -498,6 +595,7 @@ function endShift() {
     <div class="review-score"><span>${score}<small>IMPACT POINTS</small></span><div>${state.completed.length}/6 <small>STORIES COMPLETED</small></div><div>${Math.floor(state.credits)} <small>CREDITS EARNED · TOTAL</small></div></div>
     <div class="review-highlights"><span>REPUTATION <b>${Math.round(state.reputation)}</b></span><span>STOCK <b>$${state.stock.toFixed(2)}</b></span><span>ALLIANCE <b>${state.clan || 'Independent'}</b></span></div>
     ${state.agent ? `<div class="context-banner ${state.agent.status === 'shipped' && agentVerdict(state.agent).tier === 'broken' ? 'danger' : ''}">${icon('terminal')} ${ticketOf(state.agent).key} · ${state.agent.turn} agent turns · ${state.agent.tokens}k tokens · ${state.agent.accepts} accepted, ${state.agent.reviews} reviewed, ${state.agent.handoffs} written by hand · ${state.agent.status === 'shipped' ? `merged as ${agentVerdict(state.agent).label.toLowerCase()}` : state.agent.status === 'ready' ? 'left unmerged on a branch' : 'left mid-session'}</div>` : ''}
+    ${teamDebrief()}
     ${lifeSummary()}
     <h3>The deeply imperfect leaderboard</h3><div class="leaderboard">${ranking.map((r, i) => `<div class="${r.you ? 'is-you' : ''}"><span>0${i + 1}</span><strong>${escape(r.name)} ${r.you ? '<small>YOU</small>' : ''}</strong><b>${r.score}</b></div>`).join('')}</div>
     <p class="subtle">Happiness, burnout, team connection, and your career carry over. The forecast above is applied once when you start the next shift. New-day energy depends on burnout.</p>
@@ -520,11 +618,22 @@ document.addEventListener('click', e => {
     const outcome = applyAction(state, 'desk', 'agent-ship');
     closeModal(); toast(outcome); updateHud(); save(); return;
   }
+  if (button.dataset.eventOption && state) {
+    const outcome = resolveEvent(state, button.dataset.eventOption);
+    closeModal(); toast(outcome); updateHud(); save(); return;
+  }
+  if (button.dataset.pr && button.dataset.prChoice && state) {
+    const outcome = resolvePr(state, button.dataset.pr, button.dataset.prChoice as 'approve' | 'review' | 'block');
+    toast(outcome); updateHud(); save();
+    if (openPrs(state).length) openReviewQueue(); else closeModal();
+    return;
+  }
   if (button.dataset.action && state && activeTarget) {
     const target = activeTarget, action = button.dataset.action;
     if (action === 'end-day') { endShift(); return; }
     if (action === 'review-team') { openScorecard(); return; }
     if (action === 'agent-console') { openAgentConsole(); return; }
+    if (action === 'pr-queue') { openReviewQueue(); return; }
     const completedBefore = state.completed.length;
     const outcome = applyAction(state, target, action);
     closeModal(); toast(outcome);
@@ -533,8 +642,10 @@ document.addEventListener('click', e => {
     updateHud(); save();
   }
   if (button.hasAttribute('data-next-day') && state) {
-    nextDay(state); syncWorkplace(); trackedMission = 'ship'; closeModal(); updateHud(); save();
-    toast({ text: `${state.lastWorkday} Today: ${state.workplace === 'home' ? 'home, with 90 extra personal minutes.' : 'back at the office.'}`, tone: 'info' });
+    const consequences = nextDay(state);
+    syncWorkplace(); trackedMission = 'standup'; closeModal(); updateHud(); save();
+    consequences.forEach(toast);
+    toast({ text: `${state.lastWorkday} Today: ${state.workplace === 'home' ? 'home, with 90 extra personal minutes.' : 'back at the office.'} Standup is open until 10:30.`, tone: 'info' });
   }
   if (button.dataset.removeFace && state) {
     delete state.faces[button.dataset.removeFace]; world.syncCharacter(state); save(); toast({ text: 'Default character face restored.', tone: 'info' });
@@ -548,6 +659,7 @@ document.addEventListener('click', e => {
     case 'about': openAbout(); break;
     case 'end': endShift(); break;
     case 'restart': save(); saved = state; closeModal(); state = null; world.setWorkplace('office'); $('#intro').classList.remove('hidden'); $('#hud').classList.add('hidden'); document.body.classList.remove('playing', 'working-home'); $<HTMLButtonElement>('#planner-btn').disabled = true;
+      $('#event-btn').classList.add('hidden'); $('#review-btn').classList.add('hidden');
       if (!document.querySelector('#return-resume')) {
         const resume = document.createElement('button'); resume.id = 'return-resume'; resume.className = 'resume-button'; resume.type = 'button'; resume.textContent = 'Continue your saved shift →'; resume.addEventListener('click', () => { if (saved) start(saved); }); $('#start-form').append(resume);
       }
@@ -622,6 +734,8 @@ window.addEventListener('keydown', event => {
   world.keys.add(event.code);
   if (event.code === 'KeyH') openHelp();
   if (event.code === 'KeyE') interact();
+  if (event.code === 'KeyG') openEvent();
+  if (event.code === 'KeyR') openReviewQueue();
   if (event.code === 'KeyJ') openJournal();
   if (event.code === 'KeyM') openMap();
   if (event.code === 'KeyB') openPlanner();

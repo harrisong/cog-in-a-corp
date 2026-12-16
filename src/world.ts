@@ -1,7 +1,12 @@
 import * as THREE from 'three';
-import { COLLEAGUES, HOME_STATIONS, STATIONS, stationsFor, type Station } from './data';
+import { COLLEAGUES, HOME_STATIONS, MISSIONS, STATIONS, stationsFor, type MissionId, type Station } from './data';
 import type { GameState } from './simulation';
 import type { Workplace } from './work-life';
+
+/** Which marker stops glowing once a story is finished. */
+const MISSION_STATIONS: Record<MissionId, string> = Object.fromEntries(
+  MISSIONS.map(mission => [mission.id, mission.station]),
+) as Record<MissionId, string>;
 
 type Collider = { x: number; z: number; w: number; d: number };
 type Person = { group: THREE.Group; legs: THREE.Group[]; arms: THREE.Group[]; head: THREE.Group; face: THREE.Mesh; shirt: THREE.MeshStandardMaterial; skin: THREE.MeshStandardMaterial };
@@ -224,6 +229,20 @@ export class OfficeWorld {
     for (const x of [-10, -2, 6]) for (const z of [0, 7]) this.desk(x, z);
     this.text('BUILD SOMETHING THAT MATTERS.', -2, 0.075, 10.9, 12, '#526c65', '#a9bab1', true);
     this.plant(-12, -3.2); this.plant(8.5, -3.2); this.plant(8.5, 10.5);
+    // The standup huddle: a rug, a board nobody updates, and fifteen minutes of everyone's morning.
+    this.cylinder(2, 0.032, 11, 2.6, 0.02, '#c8a3ab');
+    for (let i = 0; i < 6; i++) {
+      const angle = i * Math.PI / 3;
+      this.cylinder(2 + Math.cos(angle) * 1.95, 0.046, 11 + Math.sin(angle) * 1.95, 0.3, 0.012, '#e0bcc1');
+    }
+    this.box(2, 1.25, 9.3, 2.6, 1.7, 0.14, '#eef0e4');
+    this.box(2, 0.32, 9.3, 0.5, 0.64, 0.1, '#7f8f86');
+    for (const [dx, dy, w] of [[-0.6, 1.42, 0.8], [-0.25, 1.24, 1.4], [0.6, 1.0, 0.6], [-0.45, 0.78, 1.0]]) {
+      this.box(2 + dx, dy, 9.2, w, 0.05, 0.02, '#5d7a89');
+    }
+    this.box(2.9, 0.62, 9.2, 0.4, 0.4, 0.02, '#cf8f6d');
+    this.text('STANDUP / 15 MIN / NO CHAIRS', 2, 1.82, 9.21, 2.35, '#4c6a63', '#eef0e4');
+    this.solid(2, 9.3, 2.6, 0.14);
     // Conference suite. Door opening toward the center aisle.
     this.box(-20.3, 0.045, -14.3, 13, 0.05, 11, '#aeb6ca');
     this.glass(-13.7, -15.4, 0.09, 9.8);
@@ -395,6 +414,13 @@ export class OfficeWorld {
     this.box(11.4, 0.86, 2.8, 1.5, 0.14, 1.7, '#d2ab7f'); this.solid(11.4, 2.8, 1.5, 1.7);
     this.box(11.4, 1.15, 2.8, 0.55, 0.55, 0.1, '#5f7485');
     this.plant(12.3, 0); this.plant(-12.4, 7.8, 1.2);
+    // The strip of floor you pace along for fifteen minutes every morning, on mute.
+    this.cylinder(4, 0.038, 5, 2.1, 0.02, '#c8a3ab');
+    this.cylinder(4, 0.05, 5, 1.5, 0.014, '#dcb7bd');
+    for (const [dx, dz] of [[-1.1, -0.7], [0.9, -0.95], [1.15, 0.6], [-0.75, 1.1]]) {
+      this.box(4 + dx, 0.062, 5 + dz, 0.28, 0.012, 0.42, '#b1848e');
+    }
+    this.text('STANDUP / CAMERA OPTIONAL', 4, 0.075, 7.4, 4, '#7d5962', '#cfb18e', true);
     // Private bathroom and the small balcony beyond the laptop's reach.
     this.box(10.2, 0.06, 8.3, 6, 0.06, 7.3, '#bed4cf');
     this.box(7.1, 0.95, 9.5, 0.13, 1.9, 5.6, '#e2e7d9'); this.solid(7.1, 9.5, 0.13, 5.6);
@@ -523,7 +549,7 @@ export class OfficeWorld {
     this.player.legs.forEach((leg, i) => { leg.rotation.x = moving ? Math.sin(this.walkingTime + i * Math.PI) * 0.5 : 0; });
     this.player.arms.forEach((arm, i) => { arm.rotation.x = moving ? -Math.sin(this.walkingTime + i * Math.PI) * 0.45 : Math.sin(this.ambientTime * 1.5 + i) * 0.035; });
     for (const npc of this.npcs) {
-      npc.group.visible = this.workplace === 'office' && state?.reports[npc.id] !== 'laid-off';
+      npc.group.visible = this.workplace === 'office' && state?.reports[npc.id] !== 'laid-off' && !state?.departed.includes(npc.id);
       if (npc.manager && active && this.workplace === 'office') {
         // Patrol in the wide east-west corridor; line-of-sight is occluded by furniture and partitions.
         const old = npc.group.position.clone();
@@ -547,7 +573,7 @@ export class OfficeWorld {
     this.markers.forEach(({ object, id }, i) => {
       object.children[1].position.y = 2.7 + Math.sin(this.ambientTime * 2 + i) * 0.13;
       object.children[1].rotation.y += dt * 0.8;
-      const completed = state?.completed.some(m => ({ ship: 'desk', meeting: 'meeting', clan: 'cafe', hide: 'pod', hero: 'server', review: 'executive' })[m] === id);
+      const completed = state?.completed.some(m => MISSION_STATIONS[m] === id);
       object.children[1].visible = !completed;
     });
     const incident = state && ['active', 'diagnosed'].includes(state.incident);
@@ -575,8 +601,8 @@ export class OfficeWorld {
     const px = (x: number) => w / 2 + x * scale, pz = (z: number) => h / 2 + z * scale;
     ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#19292d'; ctx.fillRect(0, 0, w, h);
     const areas: [number, number, number, number, string][] = home
-      ? [[-8, -7, 10.5, 10, '#43594b'], [0, -8, 7, 8, '#41465c'], [8.3, -7.3, 9.4, 10.4, '#605039'], [-6.5, 3, 11.8, 7.4, '#57434a'], [10.2, 8.3, 6, 7.3, '#38535b'], [-6, 10, 12, 5.6, '#43594b']]
-      : [[-20, -14, 13, 11, '#41465c'], [-5, -15, 14, 10, '#554d3c'], [7, -15, 7, 10, '#514456'], [20, -14, 13, 12, '#3b5057'], [-2, 4, 24, 15, '#344d44'], [20, 12, 13, 15, '#605039'], [-21, -1.5, 10, 10, '#57434a'], [-24, 12, 6, 15, '#36594b'], [24, 0, 6, 8, '#38535b']];
+      ? [[-8, -7, 10.5, 10, '#43594b'], [0, -8, 7, 8, '#41465c'], [8.3, -7.3, 9.4, 10.4, '#605039'], [-6.5, 3, 11.8, 7.4, '#57434a'], [10.2, 8.3, 6, 7.3, '#38535b'], [-6, 10, 12, 5.6, '#43594b'], [4, 5, 4.4, 4.4, '#5d3f4c']]
+      : [[-20, -14, 13, 11, '#41465c'], [-5, -15, 14, 10, '#554d3c'], [7, -15, 7, 10, '#514456'], [20, -14, 13, 12, '#3b5057'], [-2, 4, 24, 15, '#344d44'], [20, 12, 13, 15, '#605039'], [-21, -1.5, 10, 10, '#57434a'], [-24, 12, 6, 15, '#36594b'], [24, 0, 6, 8, '#38535b'], [2, 11, 5.4, 5.4, '#5d3f4c']];
     areas.forEach(([x, z, width, depth, color]) => { ctx.fillStyle = color; ctx.fillRect(px(x - width / 2), pz(z - depth / 2), width * scale, depth * scale); });
     ctx.strokeStyle = '#789087'; ctx.lineWidth = 1; ctx.strokeRect(px(-width / 2), pz(-depth / 2), width * scale, depth * scale);
     for (const s of stationsFor(this.workplace)) {

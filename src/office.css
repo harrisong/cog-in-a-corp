@@ -1,0 +1,141 @@
+/* Teammate state, memory, the review queue, and the day-end team debrief. */
+
+.icon-button.attention {
+  border-color: #f0936f88;
+  color: #f6b894;
+  animation: nudge 1.9s ease-in-out infinite;
+}
+@keyframes nudge {
+  0%, 72%, 100% { transform: rotate(0); }
+  78% { transform: rotate(-11deg); }
+  84% { transform: rotate(9deg); }
+  90% { transform: rotate(-5deg); }
+}
+@media (prefers-reduced-motion: reduce) { .icon-button.attention { animation: none; } }
+
+#review-btn { position: relative; }
+.review-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #f0936f;
+  color: #15242a;
+  font: 700 9px/15px var(--heading);
+  text-align: center;
+}
+
+.teammate-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: -10px 0 16px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #a1bfa4;
+}
+.teammate-state > span:not([class]) { flex: 1 1 200px; min-width: 180px; }
+
+.mood-chip,
+.favor-chip {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 500 8px/1 var(--heading);
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.mood-chip.strong { border-color: #b7f4d066; color: #b7f4d0; background: #b7f4d00c; }
+.mood-chip.workable { border-color: #bac2ff55; color: #c3c9f2; background: #bac2ff0a; }
+.mood-chip.damaged { border-color: #f0936f66; color: #f1b08f; background: #f0936f0d; }
+.favor-chip { border-color: #f6c76e55; color: #f0cd90; background: #f6c76e0a; }
+
+.memory-list {
+  border: 1px solid var(--border);
+  border-left: 2px solid #f0936f77;
+  border-radius: 5px;
+  padding: 13px 14px;
+  margin-bottom: 20px;
+  background: #99bc9807;
+}
+.memory-list .eyebrow { display: flex; align-items: center; gap: 7px; font-size: 7px; margin-bottom: 9px; }
+.memory-list .eyebrow .icon { width: 13px; height: 13px; }
+.memory-list p {
+  margin: 0;
+  padding: 5px 0 5px 13px;
+  position: relative;
+  font-size: 10px;
+  line-height: 1.75;
+  color: #c5d3bd;
+}
+.memory-list p::before { content: '“'; position: absolute; left: 0; top: 4px; color: #87a08c; }
+.memory-list.empty { border-left-color: #b4d6ba33; }
+.memory-list.empty p { color: #87a08c; }
+
+.pr-card {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 15px;
+  margin-bottom: 14px;
+  background: #b9d5ba04;
+}
+.pr-card.risky { border-left: 2px solid #f0936f66; }
+.pr-card.clean { border-left: 2px solid #b7f4d055; }
+.pr-head { margin-bottom: 11px; }
+.pr-head strong { display: block; font: 500 14px/1.35 var(--heading); color: #e3ecda; }
+.pr-head span {
+  display: block;
+  margin-top: 5px;
+  font-size: 8px;
+  letter-spacing: 1px;
+  color: #8ca593;
+}
+.pr-actions { display: flex; flex-direction: column; gap: 7px; }
+.pr-actions .action-card { padding: 11px 13px; }
+
+.pr-history { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 18px 0 4px; }
+.pr-history .eyebrow { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 7px; }
+.pr-history .eyebrow .icon { width: 12px; height: 12px; }
+.pr-chip {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 500 8px/1 var(--heading);
+  letter-spacing: 0.9px;
+  color: #9fb5a6;
+}
+.pr-chip.reviewed { border-color: #b7f4d066; color: #b7f4d0; }
+.pr-chip.approved { border-color: #f6c76e55; color: #f0cd90; }
+.pr-chip.blocked { border-color: #f0936f66; color: #f1b08f; }
+
+.team-debrief {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 15px;
+  margin: 18px 0;
+  background: #99bc9807;
+}
+.team-debrief.warn { border-color: #d7956744; background: #e59b7708; }
+.team-debrief p {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 8px;
+  font-size: 10px;
+  line-height: 1.75;
+  color: #a9c0ac;
+}
+.team-debrief p:last-child { margin-bottom: 0; }
+.team-debrief .icon { width: 14px; height: 14px; margin-top: 3px; flex-shrink: 0; }
+.team-debrief.warn p { color: #e8bb9c; }
+
+@media (max-width: 720px) {
+  .pr-head strong { font-size: 12px; }
+  .teammate-state { font-size: 9px; }
+  .memory-list p { font-size: 9px; }
+  .team-debrief p { font-size: 9px; }
+}

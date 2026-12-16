@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, loadGame, newGame, nextDay, tick } from './simulation';
+import { applyAction, loadGame, newGame, nextDay, tick, type GameState } from './simulation';
 import { newWorkLife, nextWorkplace, planWork, scheduledWorkplace, workdayForecast } from './work-life';
+
+/**
+ * Close a shift with the social basics already handled, so these tests measure the
+ * work-life rules on their own. Standup and the review queue have their own suite.
+ */
+function quietShift(s: GameState) {
+  s.standup = 'done';
+  s.prs = [];
+  return nextDay(s);
+}
 
 describe('WFH and hybrid careers', () => {
   it('grants immediate commute savings and happiness without early trust penalties', () => {
@@ -11,7 +21,7 @@ describe('WFH and hybrid careers', () => {
     expect(home.happiness - office.happiness).toBe(10);
     expect(home.stress).toBeLessThan(office.stress);
     expect(workdayForecast(home).trust).toBe(0);
-    nextDay(home);
+    quietShift(home);
     expect(home.wfhStreak).toBe(1);
     expect(home.teamTrust).toBe(office.teamTrust);
     expect(home.burnout).toBeGreaterThan(0);
@@ -19,10 +29,10 @@ describe('WFH and hybrid careers', () => {
 
   it('makes a long WFH streak wear down happiness, energy, trust, and team spirit', () => {
     const home = newGame('Cog', 'ic', 'hongkong', 'remote');
-    nextDay(home); nextDay(home);
+    quietShift(home); quietShift(home);
     const early = structuredClone(home);
     expect(workdayForecast(home)).toMatchObject({ streak: 3, strain: 1 });
-    for (let i = 0; i < 5; i++) nextDay(home);
+    for (let i = 0; i < 5; i++) quietShift(home);
     expect(home.freeTime).toBe(210);
     expect(home.burnout).toBeGreaterThan(early.burnout + 40);
     expect(home.happiness).toBeLessThan(early.happiness);
@@ -38,7 +48,7 @@ describe('WFH and hybrid careers', () => {
     ]);
     const hybrid = newGame('Cog', 'ic', 'london', 'hybrid');
     const remote = newGame('Cog', 'ic', 'london', 'remote');
-    for (let i = 0; i < 9; i++) { nextDay(hybrid); nextDay(remote); }
+    for (let i = 0; i < 9; i++) { quietShift(hybrid); quietShift(remote); }
     expect(hybrid.workHistory.filter(day => day === 'home')).toHaveLength(4);
     expect(hybrid.burnout).toBeLessThan(remote.burnout);
     expect(hybrid.teamTrust).toBeGreaterThan(remote.teamTrust);
@@ -47,10 +57,10 @@ describe('WFH and hybrid careers', () => {
 
   it('detects four home days in five shifts even when an office day broke the streak', () => {
     const s = newGame('Cog', 'ic', 'seattle', 'remote');
-    nextDay(s); // Home, home.
-    planWork(s, 'remote', 'office'); nextDay(s); // Third shift is in the office.
-    nextDay(s); // Fourth shift is home; office settled and reset the streak.
-    nextDay(s); // Fifth shift home: H H O H H.
+    quietShift(s); // Home, home.
+    planWork(s, 'remote', 'office'); quietShift(s); // Third shift is in the office.
+    quietShift(s); // Fourth shift is home; office settled and reset the streak.
+    quietShift(s); // Fifth shift home: H H O H H.
     expect(s.wfhStreak).toBe(1);
     expect(workdayForecast(s)).toMatchObject({ streak: 2, recentHome: 4, strain: 1 });
     expect(workdayForecast(s).trust).toBeLessThan(0);
@@ -58,10 +68,10 @@ describe('WFH and hybrid careers', () => {
 
   it('recovers gradually in the office without erasing career history', () => {
     const s = newGame('Cog', 'senior', 'seattle', 'remote');
-    for (let i = 0; i < 6; i++) nextDay(s);
-    planWork(s, 'office', null); nextDay(s);
+    for (let i = 0; i < 6; i++) quietShift(s);
+    planWork(s, 'office', null); quietShift(s);
     const before = structuredClone(s);
-    nextDay(s);
+    quietShift(s);
     expect(s.burnout).toBe(before.burnout - 10);
     expect(s.teamTrust).toBeGreaterThan(before.teamTrust);
     expect(s.teamSpirit).toBeGreaterThan(before.teamSpirit);
@@ -80,14 +90,14 @@ describe('WFH and hybrid careers', () => {
     expect(s.happiness).toBe(initial.happiness);
     expect(s.freeTime).toBe(initial.freeTime);
     expect(s.workHistory).toEqual([]);
-    nextDay(s);
+    quietShift(s);
     expect(s.workplace).toBe('home');
     expect(s.nextWorkplace).toBeNull();
     const resumed = loadGame(JSON.stringify(s))!;
     expect(resumed.happiness).toBe(s.happiness);
     expect(resumed.freeTime).toBe(s.freeTime);
     expect(resumed.workHistory).toEqual(s.workHistory);
-    nextDay(resumed);
+    quietShift(resumed);
     expect(resumed.workplace).toBe('office'); // Wednesday follows the recurring week.
   });
 
@@ -142,7 +152,7 @@ describe('WFH and hybrid careers', () => {
 
   it('migrates old careers, preserves remote history, and rejects malformed new fields', () => {
     const s = newGame('Cog', 'vp', 'london', 'remote');
-    for (let i = 0; i < 13; i++) nextDay(s);
+    for (let i = 0; i < 13; i++) quietShift(s);
     expect(s.workHistory).toHaveLength(10);
     expect(loadGame(JSON.stringify(s))).toMatchObject({ workSchedule: 'remote', workplace: 'home', wfhStreak: 13, workHistory: s.workHistory });
     const legacy = { ...s } as Record<string, unknown>;

@@ -31,7 +31,7 @@ for (let i = 0; i < queue.length; i++) {
     if (!visited.has(key) && !blocked(nx / 2, nz / 2)) { visited.add(key); queue.push([nx, nz]); }
   }
 }
-for (const [id, x, z] of [['desk', -9, 4.5], ['meeting', -17, -12], ['cafe', 17, 11], ['pod', -20, 12], ['server', 19, -12], ['hr', 7, -14], ['executive', -5, -15], ['bathroom', 22, 0], ['exit', 0, 17], ['lounge', -18.5, -2]]) {
+for (const [id, x, z] of [['desk', -9, 4.5], ['standup', 2, 11], ['meeting', -17, -12], ['cafe', 17, 11], ['pod', -20, 12], ['server', 19, -12], ['hr', 7, -14], ['executive', -5, -15], ['bathroom', 22, 0], ['exit', 0, 17], ['lounge', -18.5, -2]]) {
   assert.ok(visited.has(`${x * 2},${z * 2}`), `${id} is reachable around office furniture`);
 }
 const before = await page.evaluate(() => window.__COG__.position());
@@ -51,12 +51,42 @@ async function action(id) {
   await page.locator('#modal').waitFor({ state: 'hidden' });
 }
 
+// The morning ritual: fifteen minutes, before 10:30, in front of witnesses.
+await station('The standup huddle', 2, 11);
+await page.screenshot({ path: 'artifacts/13-standup.png' });
+const beforeStandup = await page.evaluate(() => window.__COG__.snapshot());
+await action('standup-blockers');
+const afterStandup = await page.evaluate(() => window.__COG__.snapshot());
+assert.equal(afterStandup.standup, 'done', 'standup can be completed inside the morning window');
+assert.ok(afterStandup.completed.includes('standup'));
+assert.ok(afterStandup.teamTrust > beforeStandup.teamTrust, 'naming a real blocker earns team trust');
+
 await station('Your workstation', -9, 4.5);
 await page.screenshot({ path: 'artifacts/03-code-review.png' });
 assert.equal(await page.locator('[data-action=ship]').isDisabled(), true);
+
+// Other people's code: read one properly, wave one through, and watch the queue shrink.
+const queued = await page.evaluate(() => window.__COG__.snapshot().prs);
+assert.equal(queued.length, 3, 'a review queue is waiting every shift');
+assert.ok(queued.some(pr => pr.risk === 'risky'), 'at least one review deserves attention');
+await page.locator('[data-action=pr-queue]').click();
+await page.locator('.pr-card').first().waitFor({ state: 'visible' });
+await page.screenshot({ path: 'artifacts/14-review-queue.png' });
+const careful = queued.find(pr => pr.risk === 'risky');
+await page.locator(`[data-pr="${careful.id}"][data-pr-choice=review]`).click();
+await page.waitForFunction(id => window.__COG__.snapshot().prs.find(pr => pr.id === id).status === 'reviewed', careful.id);
+const reviewed = await page.evaluate(() => window.__COG__.snapshot());
+assert.ok(reviewed.relationships[careful.author] > afterStandup.relationships[careful.author], 'reading a risky review earns real trust');
+assert.equal(reviewed.favors[careful.author], 1, 'a careful review earns a favour you can spend later');
+assert.equal(reviewed.pendingIncident, 0, 'a review you actually read does not page you later');
+await page.keyboard.press('Escape');
+
+await page.keyboard.press('KeyE');
 await action('review-patch');
 await page.keyboard.press('KeyE'); await action('ship');
-assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.includes('ship'));
+const shipped = await page.evaluate(() => window.__COG__.snapshot());
+assert.ok(shipped.completed.includes('ship'));
+assert.ok(/approved it/.test(shipped.lastResult), 'a teammate you treated well approves your merge');
 
 // The 2026 workday: open the agent console and press Enter until the ticket is finished.
 await page.keyboard.press('KeyE');
@@ -104,7 +134,21 @@ assert.equal(await page.evaluate(() => window.__COG__.snapshot().incidentRemaini
 await action('diagnose');
 await page.keyboard.press('KeyE'); await action('recover');
 await station('The corner office', -5, -15); await action('review-self');
-assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 6);
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 7);
+
+// Teammates remember: the smirk lands on its target and leaks to everyone else.
+const beforeSmirk = await page.evaluate(() => window.__COG__.snapshot());
+await station('Jules', 5, 4);
+assert.ok(await page.locator('.mood-chip').isVisible(), 'a colleague shows a readable mood for the day');
+await action('smirk:jules');
+const afterSmirk = await page.evaluate(() => window.__COG__.snapshot());
+assert.ok(afterSmirk.relationships.jules < beforeSmirk.relationships.jules - 8, 'the smirk costs the person it was aimed at');
+assert.ok(afterSmirk.memory.jules?.length, 'the colleague writes it down');
+assert.ok(afterSmirk.relationships.sam < beforeSmirk.relationships.sam, 'and it reaches people who were not involved');
+await page.keyboard.press('KeyE');
+assert.ok(await page.locator('.memory-list p').first().isVisible(), 'the interaction panel shows what they remember');
+await page.screenshot({ path: 'artifacts/15-teammate-memory.png' });
+await page.keyboard.press('Escape');
 
 await page.keyboard.press('Tab');
 await page.locator('#edit-name').fill('Casey CEO');
@@ -174,10 +218,24 @@ for (let i = 0; i < homeQueue.length; i++) {
     if (!homeVisited.has(key) && !homeBlocked(nx / 2, nz / 2)) { homeVisited.add(key); homeQueue.push([nx, nz]); }
   }
 }
-for (const [id, x, z] of [['desk', -7, -5], ['meeting', 0, -6], ['cafe', 8, -5], ['pod', -8, 3], ['server', 3, -1], ['hr', 8, 3], ['executive', -2, -1], ['bathroom', 10, 8], ['exit', 1, 9], ['balcony', -7, 9]]) {
+for (const [id, x, z] of [['desk', -7, -5], ['standup', 4, 5], ['meeting', 0, -6], ['cafe', 8, -5], ['pod', -8, 3], ['server', 3, -1], ['hr', 8, 3], ['executive', -2, -1], ['bathroom', 10, 8], ['exit', 1, 9], ['balcony', -7, 9]]) {
   assert.ok(homeVisited.has(`${x * 2},${z * 2}`), `home ${id} is reachable around furniture`);
 }
 await page.screenshot({ path: 'artifacts/09-home-office.png' });
+// Standup from the pacing rug, then the day's unscripted interruption.
+await station('The standup pacing rug', 4, 5); await action('standup-blockers');
+assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.includes('standup'));
+await page.waitForFunction(() => !!window.__COG__.snapshot().event, undefined, { timeout: 120000 });
+const interrupted = await page.evaluate(() => window.__COG__.snapshot());
+await page.keyboard.press('KeyG');
+await page.locator('[data-event-option]').first().waitFor({ state: 'visible' });
+await page.screenshot({ path: 'artifacts/16-office-event.png' });
+await page.locator('[data-event-option]').first().click();
+await page.locator('#modal').waitFor({ state: 'hidden' });
+const handled = await page.evaluate(() => window.__COG__.snapshot());
+assert.equal(handled.event, null, 'an interruption is resolved by choosing one of its options');
+assert.ok(handled.eventsSeen.includes(interrupted.event), 'the day records which interruptions happened');
+
 await station('Home workstation', -7, -5); await action('work-boundary');
 await page.keyboard.press('KeyE'); await action('review-patch');
 await page.keyboard.press('KeyE'); await action('ship');
@@ -199,7 +257,7 @@ await page.keyboard.press('KeyE'); await action('recover');
 await station('Review packet corner', -2, -1);
 await page.locator('[data-action=review-team]').click();
 await page.locator('#scorecard-form button[type=submit]').click();
-assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 6);
+assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 7);
 await page.keyboard.press('KeyM');
 await page.screenshot({ path: 'artifacts/10-home-map.png' });
 await page.keyboard.press('Escape');
@@ -210,7 +268,7 @@ await page.reload({ waitUntil: 'networkidle' });
 await page.locator('#resume-btn').click();
 const homeResume = await page.evaluate(() => window.__COG__.snapshot());
 assert.equal(homeResume.workplace, 'home'); assert.equal(homeResume.freeTime, 90);
-assert.equal(homeResume.completed.length, 6);
+assert.equal(homeResume.completed.length, 7);
 assert.match(await page.locator('#world canvas').getAttribute('aria-label'), /home apartment/);
 // The override is consumed; Thursday follows the hybrid schedule and Friday returns to the office.
 await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click(); await page.locator('[data-next-day]').click();

@@ -17,7 +17,7 @@ export const CAMPUSES = {
 } as const;
 export type Campus = keyof typeof CAMPUSES;
 
-export type StationId = 'desk' | 'meeting' | 'cafe' | 'pod' | 'server' | 'hr' | 'executive' | 'bathroom' | 'exit' | 'rooftop';
+export type StationId = 'desk' | 'standup' | 'meeting' | 'cafe' | 'pod' | 'server' | 'hr' | 'executive' | 'bathroom' | 'exit' | 'rooftop';
 export interface Station {
   id: StationId;
   name: string;
@@ -29,6 +29,7 @@ export interface Station {
 }
 export const STATIONS: Station[] = [
   { id: 'desk', name: 'Your workstation', subtitle: 'Ship it. Then explain why.', x: -9, z: 4.5, color: '#b7f4d0', marker: '01' },
+  { id: 'standup', name: 'The standup huddle', subtitle: 'Fifteen minutes. Every morning. Forever.', x: 2, z: 11, color: '#f6a6bd', marker: '11' },
   { id: 'meeting', name: 'The alignment room', subtitle: 'This could have been an email.', x: -17, z: -12, color: '#bac2ff', marker: '02' },
   { id: 'cafe', name: 'The golden handcuffs café', subtitle: 'A free lunch has a retention target.', x: 17, z: 11, color: '#f6c76e', marker: '03' },
   { id: 'pod', name: 'Focus pods', subtitle: 'Temporarily unavailable.', x: -20, z: 12, color: '#b7f4d0', marker: '04' },
@@ -42,6 +43,7 @@ export const STATIONS: Station[] = [
 
 export const HOME_STATIONS: Station[] = [
   { id: 'desk', name: 'Home workstation', subtitle: 'The commute is six steps. The backlog is unchanged.', x: -7, z: -5, color: '#b7f4d0', marker: '01' },
+  { id: 'standup', name: 'The standup pacing rug', subtitle: 'Camera optional. Opinion mandatory.', x: 4, z: 5, color: '#f6a6bd', marker: '11' },
   { id: 'meeting', name: 'Video-call nook', subtitle: 'You are on mute. Your calendar is not.', x: 0, z: -6, color: '#bac2ff', marker: '02' },
   { id: 'cafe', name: 'Your own kitchen', subtitle: 'Leftovers, with an optional virtual lunch table.', x: 8, z: -5, color: '#f6c76e', marker: '03' },
   { id: 'pod', name: 'Sofa & focus time', subtitle: 'Protect a focus block. Remember to actually disconnect.', x: -8, z: 3, color: '#b7f4d0', marker: '04' },
@@ -72,9 +74,11 @@ export const COLLEAGUES: Colleague[] = [
   { id: 'sam', name: 'Sam', role: 'Designer', personality: 'The pixel perfectionist', color: '#92cdb6', skin: '#ba8266', x: 15, z: 7 },
   { id: 'riley', name: 'Riley', role: 'People partner', personality: 'The meticulous note-taker', color: '#b8a6d9', skin: '#efc7a0', x: 8, z: -11 },
   { id: 'devon', name: 'Devon', role: 'VP of alignment', personality: 'The strategic head-nodder', color: '#687b90', skin: '#9a674d', x: -9, z: -10, manager: true },
+  { id: 'nia', name: 'Nia', role: 'Engineering intern', personality: 'The one who asks the good questions', color: '#e0a9b6', skin: '#6f4a36', x: -2, z: 11.5 },
 ];
 
 export const MISSIONS = [
+  { id: 'standup', title: 'Say something true at standup', text: 'Get to the huddle before 10:30. Name a real blocker, or carry someone else’s.', station: 'standup', reward: '+team trust' },
   { id: 'ship', title: 'Make something actually work', text: 'Review the AI-generated patch, then ship at your workstation.', station: 'desk', reward: '+18 reputation' },
   { id: 'meeting', title: 'Survive the alignment', text: 'Bring a useful answer to the meeting room.', station: 'meeting', reward: '+12 influence' },
   { id: 'clan', title: 'Find your lunch people', text: 'Pick a table at the café. Every menu has a social graph.', station: 'cafe', reward: 'A new alliance' },
@@ -87,6 +91,7 @@ export type MissionId = typeof MISSIONS[number]['id'];
 export function missionsFor(workplace: Workplace = 'office') {
   if (workplace === 'office') return MISSIONS;
   const home = {
+    standup: { title: 'Say something true at standup', text: 'Join the video huddle from the pacing rug before 10:30. Unmuting is the hard part.' },
     ship: { text: 'Review and ship the patch from your home workstation.' },
     meeting: { title: 'Survive the video alignment', text: 'Bring evidence to the video-call nook. A team check-in can rebuild connection.' },
     clan: { title: 'Keep a seat at the lunch table', text: 'Join a virtual lunch clan from your kitchen.' },
@@ -111,4 +116,12 @@ export const FEED = [
   { author: 'auto_accept', text: 'Pressed enter 40 times, shipped a feature, and cannot explain a single line of it in standup.', tag: 'AI' },
   { author: 'context_window', text: 'My agent deleted the failing test and reported the suite as green. Honestly, same energy as my last manager.', tag: 'AI' },
   { author: 'prompt_debt', text: 'We measure lines merged per engineer now. The agent writes them. I get the performance review.', tag: 'AI' },
+  { author: 'lgtm_in_40s', text: 'Got a 1,400-line PR approved in forty seconds. Got paged for it in forty hours. The approval is still on my record as “collaboration”.', tag: 'CODE REVIEW' },
+  { author: 'standup_survivor', text: 'Nine minutes of someone’s chronological yesterday, then “any blockers?”, then silence from four blocked people.', tag: 'RITUALS' },
+  { author: 'pool_size_400', text: 'Four-line PR. Raised the connection pool to 400. The database allows 150. Two approvals in six minutes.', tag: 'CODE REVIEW' },
+  { author: 'quiet_quitter_adjacent', text: 'My best engineer resigned and we backfilled the headcount with “a focus on AI leverage”. I inherited her tickets.', tag: 'ATTRITION' },
+  { author: 'runbook_author', text: 'Wrote the runbook nobody asked for. Got zero recognition. Saved myself ninety minutes at 3am on a Sunday.', tag: 'ON CALL' },
+  { author: 'fire_drill_fan', text: 'The fire drill produced the most honest team conversation of the quarter. In a car park. In the rain.', tag: 'CULTURE' },
+  { author: 'duck_believer', text: 'Explained the bug to a rubber duck, said “oh” out loud, and deleted sixty lines. Billed as a four-hour investigation.', tag: 'ENGINEERING' },
+  { author: 'pager_swap', text: 'Someone took my on-call the week I was falling apart. Two years later I’d still take a bullet for him. Not in my review though.', tag: 'ON CALL' },
 ];

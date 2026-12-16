@@ -18,11 +18,37 @@ The goal is the systemic freedom and consequence of an urban sandbox, translated
 
 ## 2. What is playable today
 
-The browser vertical slice includes a roofless, stylized 3D office floor and a separate explorable home apartment. Both have movement, collision, camera orbit/zoom, ten interaction locations, six optional daily objectives, and a persistent career state. The office includes animated colleagues and two manager patrols with occluded line of sight; home provides video calls and remote versions of the work activities.
+The browser vertical slice includes a roofless, stylized 3D office floor and a separate explorable home apartment. Both have movement, collision, camera orbit/zoom, eleven interaction locations, seven optional daily objectives, and a persistent career state. The office includes seven animated colleagues and two manager patrols with occluded line of sight; home provides video calls and remote versions of the work activities.
 
 ### Current loop
 
-`Badge in → explore → choose interactions → manage needs / attention → finish stories → clock out → review impact → another day`
+`Badge in → standup → explore → choose interactions → clear (or ignore) the review queue → handle whatever interrupts you → manage needs / attention → finish stories → clock out → review impact and social debt → another day`
+
+### The daily SDE office (0.3)
+
+Three systems give the shift its own rhythm, independent of the seven stories.
+
+**Standup** is a timed morning ritual at its own location in both environments, closing at 10:30. Options trade clock time for team trust, spirit, heat, and manager memory. Claiming "no blockers" is only punished when the agent session is actually over 40% unreviewed — the lie is the offence, not the sentence. Raising a teammate's blocker on their behalf is the highest-trust option in the game. Missing the window is charged once, at clock-out.
+
+**The code-review queue** generates three teammate pull requests per shift from a template pool, seeded by day, guaranteeing at least one with a real defect. Approving without reading is instant and free until it is not: a rubber-stamped risky change schedules a production page roughly 55 seconds later, in the same shift, attributed to the PR key. Reading a risky change properly is the game's largest single trust reward and earns a spendable favour. Blocking a clean change over style is cheap for you and expensive for them. Reviews left open are billed at clock-out, per author.
+
+Reviews are bidirectional. `reviewerFor` selects the colleague most willing to approve your merge, weighting a review you gave them today (+25) above raw relationship, and penalising anyone whose PR you blocked (−30). Below a combined score of 45, nobody is willing, and merging becomes a self-approval worth −6 reputation, +12 heat, and −3 team trust. This makes the social layer a hard input to the delivery layer without ever hard-blocking the player.
+
+**Daily interruptions** are seventeen authored events filtered by workplace, two per shift, queued at generation time and fired on an elapsed-time threshold. They cover morale (cake, swag, hackathon), facilities (fire drill, coffee machine, OS update), engineering (red main, a 9.8 CVE), social (the intern's question, a colleague who is visibly ill, a reorg rumour), career (a recruiter), and calendar defence. Options are declarative `Effects` bundles plus an optional memory write, so the pool extends without new code paths.
+
+### Teammate memory, moods, and attrition (0.3)
+
+Relationships are no longer a single number that decays. Each colleague carries:
+
+- A capped list of up to four **remembered events**, surfaced verbatim in their interaction panel. Specific, not summarised: *"You LGTM'd 1,384 lines of their code in forty seconds."*
+- A deterministic daily **mood** — focused, blocked, burned out, energised, guarded, or done with this — derived from relationship, burnout, team spirit, and a day/id hash. Below 35 relationship the mood is forced to guarded; below 18, to done with this. Mood changes their dialogue and gates options such as raising a blocker for them.
+- A **favour** balance, earned by reviewing their code carefully or covering their on-call, and spent by asking for help.
+
+Harmful acts **spread**. `remember(state, id, note, delta, spread)` applies the full delta to the target and a smaller one to every other present colleague, writing a shared "heard how you treated X" note when the spread is material. Stealing credit, smirking, escalating, blaming in a meeting, rubber-stamping, and nit-blocking all propagate; so do credit, cover, pairing, and careful reviews.
+
+**Attrition** is the terminal consequence. Two consecutive clock-outs at 15 relationship or below, *and* at least one remembered grievance, and a non-manager colleague resigns. They leave the 3D world and the cast, their pull requests stop appearing, and `inheritedWork` increments permanently: +18% energy drain per departure and −15 personal minutes at the start of every subsequent shift. Requiring a specific grievance keeps ambient morale decay (a long remote streak, a bad quarter) from emptying the office on its own — only treatment does that.
+
+The seventeen events, the ten review templates, and the eleven teammate interactions are authored content behind stable interfaces. New entries are data, not code.
 
 ### Work-life scheduling (0.2)
 
@@ -63,7 +89,9 @@ These are authored game-balance rules for the fictional employer, not empirical 
 | Heat | Management and audit attention | Reckless choices, observed sprinting or idling / cover, HR evidence, useful work |
 | Reputation | Career credibility | Shipped work, incident recovery, honest review / blame, defects, misconduct |
 | Influence | Organizational capital | Useful meetings, networking / promotions and spending decisions |
-| Peer trust | Individual relationship state | Listening, fair recognition / smirking, scapegoating, layoffs |
+| Peer trust | Individual relationship state, with a written memory | Listening, pairing, credit, cover, careful reviews / smirking, scapegoating, stolen credit, rubber-stamping, ignored reviews, layoffs |
+| Favours | Permission to ask for help | Careful reviews, covering on-call / asking someone to unblock you |
+| Inherited work | Permanent cost of losing people | Resignations and layoffs; never removed |
 | Stock | Visible organizational consequence | Reliable delivery and recovery / incidents and leaks |
 | Credits | Persistent sandbox reward | Useful work, career changes, risky side choices |
 
@@ -74,10 +102,11 @@ Stock movement is an illustrative game economy, denominated in fictional stock d
 | Requested idea | Vertical slice | Full-game direction |
 | --- | --- | --- |
 | Open-office freedom and GTA-style exploration | Navigable 3D floor, furniture collision, camera controls, map | Connected multi-building campus, transit, interiors, off-campus districts, layered traversal |
-| Verbal interactions, smirks, gossip, reporting | NPC conversations, trust, gossip, smirk, documented HR report | Branching dialogue, witnesses, tone, interruption, rumor propagation |
-| AI slop, code reviews, leadership principles | Reviewed-versus-reckless deployment; satirical meeting and review choices | Interactive code-review puzzle, dependency graph, PR queue, reusable fictional principles |
+| Verbal interactions, smirks, gossip, reporting | Eleven NPC interactions with per-person memory, daily moods, favours, spreading consequences, and resignations; documented HR report | Branching dialogue, witnesses, tone, interruption, rumor provenance and distortion |
+| AI slop, code reviews, leadership principles | A three-PR daily review queue with hidden defects, delayed production pages for rubber-stamping, and a merge that requires somebody willing to approve it; satirical meeting and review choices | Dependency graph, multi-repo PR queues, review SLAs, reusable fictional principles |
+| Coughs and office disruption | Seventeen authored daily interruptions across morale, facilities, engineering, social, and career, filtered by workplace | Generic health / etiquette simulation, spatial sound distractions, personality-based responses |
+| Weekly ceremonies and standup | A timed morning standup with a 10:30 deadline, five update choices, and a clock-out penalty for missing it | Multi-participant ceremony minigames with speaking order, interruption, and follow-through tracking |
 | Vibe coding as the actual daily work | Agent console at the workstation: one ticket per shift, one keypress per agent turn, context rot, invented APIs, scope creep, deleted tests, and a merge priced by how much of the diff you can explain | Multiple concurrent agents and review queues, per-repo conventions the agent learns or ignores, team-wide slop debt, incident archaeology back to the commit that nobody read, and performance reviews that count merged lines you did not write |
-| Coughs and office disruption | Roadmap | Generic health / etiquette events and sound distractions; personality-based responses |
 | Hide from managers | Patrol cones, attention, cover, ten-second objective | Dynamic search states, hiding under desks, disguises, meeting alibis, stealth routes |
 | Weekly operations / correction-of-error / design reviews | Evidence, jargon, and blame responses; recovery postmortem outcome | Scheduled, multi-participant minigames: agenda, evidence, persuasion, attention budget, follow-up ownership |
 | Food choices create clans | Builders, networkers, night owls; distinct resource / relationship benefits | Diet-inclusive menus, table communities, reciprocal favors, social events and faction arcs |

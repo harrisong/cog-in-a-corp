@@ -57,6 +57,8 @@ Saves belong to the browser origin. Local-development saves and the public GitHu
 | Shift | Sprint; uses energy and attracts managers |
 | E / click interaction prompt | Interact with nearby location or colleague |
 | C | Hide near the focus pods; moving breaks cover |
+| R | Code-review queue, from anywhere |
+| G | Deal with the day's current interruption |
 | Right mouse drag | Orbit camera |
 | Mouse wheel | Zoom |
 | Enter | Run the next agent turn in the coding agent console |
@@ -124,18 +126,76 @@ Before merging, **Read the branch before you merge it** is the last exit: eight 
 
 Reviewing the patch by hand and shipping it yourself is still a complete, valid path through the day. The agent is faster. It is not free.
 
+## The daily office, as an SDE
+
+### Standup, every morning, before 10:30
+
+A pink marker in the open-plan floor (and a pacing rug at home) opens a fifteen-minute huddle with a hard deadline. What you say there is the day's first real decision:
+
+| Update | What it costs | What it buys |
+| --- | --- | --- |
+| Name the actual blocker | 15 minutes | +4 team trust, +5 spirit, and two people offering to help |
+| "No blockers, everything on track" | 12 minutes | Nothing — unless your branch is over 40% unreviewed, in which case +10 heat and a manager who remembers the sentence |
+| Raise somebody else's blocker for them | 16 minutes | +18 trust with the person who would not ask |
+| Commit out loud to clearing a review | 14 minutes | +3 team trust, and the social pressure that makes reviews actually happen |
+| Nine minutes of chronological yesterday | 26 minutes | −5 team spirit and Devon checking his phone |
+
+Miss the window entirely and clock-out charges **−4 team spirit, −2 team trust**, with your manager noting that nobody knew what you were doing.
+
+### The code-review queue (`R`)
+
+Three of your teammates' branches are waiting every shift, and at least one deserves a careful read. Who is blocked on you, and how you treat them, is the single biggest driver of the social simulation.
+
+| Choice | Time | Consequence |
+| --- | --- | --- |
+| **LGTM 🚀** on a clean PR | 2 min | +4 trust. They are unblocked and it really was safe. |
+| **LGTM 🚀** on a risky PR | 2 min | −10 trust, −3 to everyone who hears, and **a production page later the same shift** with your name in the approval log |
+| **Actually read it** (risky) | 11 min | +16 trust, +4 reputation, a favour owed to you, and an incident that never happens |
+| **Actually read it** (clean) | 11 min | +8 trust and two comments worth having |
+| **Request changes — naming, mostly** | 6 min | −14 trust, −3 spirit, +4 heat; they lose a day. It does stop the bug, and they will never know. |
+| **Leave it open** | 0 min | At clock-out: −5 trust per author, −2 spirit each, and a memory that they waited all day |
+
+Reviews also run in the other direction. **Somebody has to approve your merge.** The willing reviewer is whoever you have treated best — reading their code this morning is worth more than a relationship score. With nobody willing, shipping becomes a self-approval: **−6 reputation, +12 heat, −3 team trust**.
+
+### Teammates who remember
+
+Every colleague keeps a short list of what you actually did, visible in their interaction panel along with the mood they are in today — *focused, blocked, burned out, energised, guarded,* or *done with this*.
+
+- **Pair on the ugly part** — 20 minutes for −18 unreviewed code, +12 ticket progress, +14 trust. A genuine alternative to pressing Enter again.
+- **Admit you are stuck** — only works if you have earned it. Spends a favour or some standing; removes a lot of slop.
+- **Give them the credit in the channel** — +14 trust, +4 spirit, and it spreads.
+- **Take their on-call page** — +18 trust, two favours owed, and a worse tomorrow for you.
+- **Apologise for a specific thing** — clears exactly one remembered grievance.
+- **Steal their work, smirk, escalate past them, blame them in the meeting** — all remembered, and all **spread to everyone else at reduced strength**. The "someone might hear" in the gossip flavour text is now literally true.
+
+**People leave.** Two consecutive shifts at 15 trust or below *with something specific to point at* and a teammate resigns — permanently. You lose their desk, gain their tickets, and carry it forever: faster energy drain and 15 fewer personal minutes every morning, per departure. Ambient low morale alone never does this; only treatment does.
+
+### The day interrupts you (`G`)
+
+Twice a shift, something happens that is not on the roadmap. Seventeen authored events, filtered by whether you are at the office or at home:
+
+cake in the kitchen · an unannounced fire drill · the good coffee machine breaking · a surprise "Strategy Refresh" all-hands · main going red on your commit · a 9.8 CVE in a library you own · the intern's genuinely good question · swag delivery · a recruiter sliding in · a meeting booked over your focus block · a colleague who is clearly ill and clearly still here · hackathon day · the doorbell during your design review · home internet dropping mid-incident · a mandatory 40-minute OS update · a reorg rumour.
+
+Each has two or three options with different prices, and several write a line into a teammate's memory. Ignoring the banner is also an answer.
+
+### Two small rituals at the desk
+
+- **Rubber duck** — explain it out loud, say "oh", delete sixty lines. −8 unreviewed code, −9 stress.
+- **Write the runbook nobody asked for** — 25 minutes for +5 reputation, +5 team trust, −4 heat. Nobody reads it until 03:00 on a Sunday.
+
 ## The first shift
 
-1. **Ship useful work:** supervise the agent through the day's ticket, or inspect the AI-generated patch by hand before deploying it.
-2. **Survive alignment:** choose an evidence-based plan, empty jargon, or blame-shifting.
-3. **Find a lunch clan:** builders, networkers, or night owls.
-4. **Hide from management:** remain in focus-pod cover for ten seconds.
-5. **Be the incident hero:** diagnose and recover checkout before the timer expires.
-6. **Control your narrative:** present your impact packet, or evaluate your team as a manager.
+1. **Say something true at standup:** get to the pink marker before 10:30.
+2. **Ship useful work:** supervise the agent through the day's ticket, or inspect the AI-generated patch by hand before deploying it.
+3. **Survive alignment:** choose an evidence-based plan, empty jargon, or blame-shifting.
+4. **Find a lunch clan:** builders, networkers, or night owls.
+5. **Hide from management:** remain in focus-pod cover for ten seconds.
+6. **Be the incident hero:** diagnose and recover checkout before the timer expires.
+7. **Control your narrative:** present your impact packet, or evaluate your team as a manager.
 
 The elevator provides a daily debrief and a new shift. Activities can be completed in any order, except actions with explicit dependencies. Clocking out early is allowed.
 
-Other interactions include gossip, smirking, meaningful conversations, HR reporting, workload boundaries, bathroom breaks, coffee, overtime dinner, PIP recovery, promotions, layoffs, pay increases, changing employers, and fictional misconduct with in-game consequences.
+Other interactions include gossip, smirking, meaningful conversations, pairing, giving and stealing credit, covering on-call, apologies, escalations, HR reporting, workload boundaries, bathroom breaks, coffee, overtime dinner, PIP recovery, promotions, layoffs, pay increases, changing employers, and fictional misconduct with in-game consequences.
 
 ## Roles and settings
 
@@ -152,6 +212,11 @@ src/
   data.ts              Locations, characters, roles, missions, fictional posts
   simulation.ts        Pure state, timers, consequences, availability, saves
   simulation.test.ts   Meaningful gameplay-system tests
+  teammates.ts         Relationships, memory, moods, review queue, favours, attrition
+  teammates.test.ts    Review consequences, gossip spread, apologies, resignations
+  office.ts            Standup, daily interruptions, desk rituals
+  office.test.ts       Event queueing, standup window, ritual costs, save validation
+  office.css           Teammate memory panels, review queue, team debrief
   agent.ts             Coding agent sessions: tickets, turns, context rot, slop, verdicts
   agent.test.ts        Supervision, auto-accept consequences, merge tiers, save validation
   agent.css            Agent console terminal, meters, and decision cards
@@ -178,7 +243,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser script checks both 3D environments, all six objectives in each, furniture reachability, timed-menu pausing, role switching, management decisions, hybrid scheduling, one-day overrides, recovery actions, remote calls, persistence, narrow-screen layout, and a full agent session driven by repeated Enter presses through to the merge. It writes screenshots to `artifacts/`. Set `BASE_URL` to use an existing development server instead.
+The browser script checks both 3D environments, all seven objectives in each, furniture reachability, timed-menu pausing, role switching, management decisions, hybrid scheduling, one-day overrides, recovery actions, remote calls, persistence, narrow-screen layout, a full agent session driven by repeated Enter presses through to the merge, the standup window, a careful code review and the merge approval it earns, an office interruption resolved through the real UI, and gossip spreading from a smirk to an uninvolved colleague. It writes screenshots to `artifacts/`. Set `BASE_URL` to use an existing development server instead.
 
 For level design, `?debug=1` in development exposes `window.__COG__` with read-only snapshots, render statistics, collider data, and a warp helper. This hook is removed from production builds. The integration check uses warps between rooms while separately checking keyboard movement and room interaction accessibility.
 

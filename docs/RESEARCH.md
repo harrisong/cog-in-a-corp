@@ -2,7 +2,7 @@
 
 Research accessed **13 December 2026** through publicly indexed Blind pages. Blind posts are anonymous personal accounts, often disputed within the same thread. They are useful qualitative inspiration, not verification of any employer's policies, legal violations, or prevalence of a practice.
 
-No user identities, actual company allegations, or copied post text are embedded in the game. All eight Watercooler posts are original fictional satire. The game's company is Monolith Technologies.
+No user identities, actual company allegations, or copied post text are embedded in the game. Every Watercooler post is original fictional satire. The game's company is Monolith Technologies.
 
 ## Sources and design interpretation
 
@@ -41,6 +41,12 @@ No user identities, actual company allegations, or copied post text are embedded
 - **Anonymous discussion:** [Honest Take on Axon's Work Culture, WLB & PIP?](https://www.teamblind.com/post/honest-take-on-axons-work-culture-wlb-pip-oa5znrp1), July 2025.
 - Respondents describe differing experiences and disagree about mandatory attrition.
 - **Design:** write individual managers with different values and habits. Support humane leadership as a viable player choice; systemic satire is stronger when characters are not interchangeable caricatures.
+
+### 7. Code review, standup, and what teams actually cost each other
+
+- No single source. The review-queue, standup, and attrition systems are built from widely discussed engineering-culture patterns rather than any specific thread: rubber-stamped approvals, review latency blocking colleagues, nitpick-only review feedback, status rituals that reward optimism over information, and the knowledge loss when an experienced engineer leaves.
+- **Design:** make the social cost of these behaviours mechanical and legible rather than moralised. A rubber-stamped risky change pages *you*, in the same shift, with your name in the approval log. A review you read properly produces an incident that never happens — deliberately the least visible reward in the game. Reviews left unopened are billed per author at clock-out. Resignation requires sustained, specific mistreatment, never ambient low morale, so the game never implies that a bad quarter costs people their colleagues.
+- These are authored game-balance rules for a fictional employer. They are not claims about how any real team or employer behaves, and the numbers are tuned for a twenty-minute shift, not for realism.
 
 ## Writing rules
 
