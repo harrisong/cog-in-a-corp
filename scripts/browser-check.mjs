@@ -194,6 +194,7 @@ assert.equal((await page.evaluate(() => window.__COG__.snapshot())).reports.alex
 await station('Elevators', 0, 17);
 await page.locator('[data-action=end-day]').click();
 await page.screenshot({ path: 'artifacts/05-day-in-review.png' });
+assert.match(await page.locator('.review-score').innerText(), /7\/7\s+STORIES COMPLETED/, 'the office debrief counts every journal objective');
 await page.locator('[data-next-day]').click();
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).day, 2);
 await page.reload({ waitUntil: 'networkidle' });
@@ -307,7 +308,9 @@ assert.equal(homeResume.workplace, 'home'); assert.equal(homeResume.freeTime, 90
 assert.equal(homeResume.completed.length, 7);
 assert.match(await page.locator('#world canvas').getAttribute('aria-label'), /home apartment/);
 // The override is consumed; Thursday follows the hybrid schedule and Friday returns to the office.
-await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click(); await page.locator('[data-next-day]').click();
+await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click();
+assert.match(await page.locator('.review-score').innerText(), /7\/7\s+STORIES COMPLETED/, 'the remote debrief counts every journal objective');
+await page.locator('[data-next-day]').click();
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).workplace, 'home');
 await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click(); await page.locator('[data-next-day]').click();
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).workplace, 'office');

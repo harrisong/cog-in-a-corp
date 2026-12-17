@@ -612,7 +612,7 @@ function endShift() {
     { name: state.names.morgan || 'Morgan', score: 580 },
   ].sort((a, b) => b.score - a.score);
   showModal(`${modalHeader(`DAY ${String(state.day).padStart(2, '0')} / YOUR SHIFT IN REVIEW`, rating, 'Your value as a person remains impossible to express as a quarterly metric.')}
-    <div class="review-score"><span>${score}<small>IMPACT POINTS</small></span><div>${state.completed.length}/6 <small>STORIES COMPLETED</small></div><div>${Math.floor(state.credits)} <small>CREDITS EARNED · TOTAL</small></div></div>
+    <div class="review-score"><span>${score}<small>IMPACT POINTS</small></span><div>${state.completed.length}/${missionsFor(state.workplace).length} <small>STORIES COMPLETED</small></div><div>${Math.floor(state.credits)} <small>CREDITS EARNED · TOTAL</small></div></div>
     <div class="review-highlights"><span>REPUTATION <b>${Math.round(state.reputation)}</b></span><span>STOCK <b>$${state.stock.toFixed(2)}</b></span><span>ALLIANCE <b>${state.clan || 'Independent'}</b></span></div>
     ${state.agent ? `<div class="context-banner ${state.agent.status === 'shipped' && agentVerdict(state.agent).tier === 'broken' ? 'danger' : ''}">${icon('terminal')} ${ticketOf(state.agent).key} · ${state.agent.turn} agent turns · ${state.agent.tokens}k tokens · ${state.agent.accepts} accepted, ${state.agent.reviews} reviewed, ${state.agent.handoffs} written by hand · ${state.agent.status === 'shipped' ? `merged as ${agentVerdict(state.agent).label.toLowerCase()}` : state.agent.status === 'ready' ? 'left unmerged on a branch' : 'left mid-session'}</div>` : ''}
     ${teamDebrief()}
