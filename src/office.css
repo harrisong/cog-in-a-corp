@@ -100,6 +100,9 @@
 .pr-history { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 18px 0 4px; }
 .pr-history .eyebrow { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 7px; }
 .pr-history .eyebrow .icon { width: 12px; height: 12px; }
+.pr-note { width: 100%; font-size: 12px; line-height: 1.6; }
+.pr-note summary { padding: 5px 0; cursor: pointer; }
+.pr-note p { margin: 3px 0 8px 16px; color: #b8cebf; }
 .pr-chip {
   padding: 5px 9px;
   border: 1px solid var(--border);

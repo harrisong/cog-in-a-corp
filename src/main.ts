@@ -503,8 +503,11 @@ function openReviewQueue() {
         <button class="action-card" data-pr="${pr.id}" data-pr-choice="block"><span><strong>Request changes · naming, mostly</strong><small>Twenty-three comments about variable names. They lose a day.</small></span><span class="action-tag">−TRUST ${icon('arrow')}</span></button>
       </div>
     </div>`).join('')}
-    ${handled.length ? `<div class="pr-history"><span class="eyebrow">${icon('check')} HANDLED TODAY</span>${handled.map(pr => `<span class="pr-chip ${pr.status}">${pr.key} · ${pr.status.toUpperCase()}</span>`).join('')}</div>` : ''}
-    ${!waiting.length ? `<div class="context-banner">${icon('check')} The queue is clear. Nobody on this team spent today waiting on you.</div>` : ''}
+    ${handled.length ? `<div class="pr-history"><span class="eyebrow">${icon('check')} TODAY’S REVIEW NOTES</span>${handled.map(pr => `<details class="pr-note">
+      <summary><span class="pr-chip ${pr.status}">${escape(pr.key)} · ${pr.status.toUpperCase()}</span> ${escape(nameOf(state!, pr.author))} · ${escape(pr.title)}</summary>
+      <p>${pr.status === 'reviewed' ? escape(pr.detail) : pr.status === 'approved' ? 'Approved from the title. No diff notes recorded.' : 'Requested changes on naming. The author is waiting on another round.'}</p>
+    </details>`).join('')}</div>` : ''}
+    ${!waiting.length ? `<div class="context-banner">${icon('check')} No open reviews left in your queue.</div>` : ''}
     <div class="context-banner">${icon('review')} A review you wave through does not stay waved through. Risky changes you approve without reading page you later the same shift — with your name in the approval log.</div>`, true);
 }
 

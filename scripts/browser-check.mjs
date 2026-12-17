@@ -81,6 +81,13 @@ assert.equal(reviewed.favors[careful.author], 1, 'a careful review earns a favou
 assert.equal(reviewed.pendingIncident, 0, 'a review you actually read does not page you later');
 await page.keyboard.press('Escape');
 
+await page.keyboard.press('KeyR');
+const note = page.locator('.pr-note').filter({ hasText: careful.key });
+assert.ok((await note.locator('summary').innerText()).includes(careful.title));
+await note.locator('summary').click();
+assert.equal(await note.locator('p').innerText(), careful.detail, 'reopening a completed review recalls the actual finding');
+await page.keyboard.press('Escape');
+
 await page.keyboard.press('KeyE');
 await action('review-patch');
 await page.keyboard.press('KeyE'); await action('ship');
