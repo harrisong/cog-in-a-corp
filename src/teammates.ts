@@ -20,6 +20,8 @@ export interface PullRequest {
   detail: string;
   status: 'open' | 'approved' | 'reviewed' | 'blocked';
   promised?: boolean;
+  demoOriginDay?: number;
+  rehearsalEnds?: number;
 }
 
 /** A declarative bundle of consequences, so events and conversations share one applier. */
@@ -135,7 +137,7 @@ export const PR_TEMPLATES: PrTemplate[] = [
 ];
 
 /** Three reviews a day, at least one of which deserves actual attention. */
-export function newReviewQueue(s: GameState): PullRequest[] {
+export function newReviewQueue(s: GameState, carry?: PullRequest): PullRequest[] {
   const authors = present(s).filter(c => !c.manager).map(c => c.id);
   if (!authors.length) return [];
   const day = Math.max(1, Math.floor(s.day));
@@ -150,7 +152,7 @@ export function newReviewQueue(s: GameState): PullRequest[] {
     const risky = PR_TEMPLATES.filter(p => p.risk === 'risky' && !picks.includes(p));
     picks[1] = risky[seed % risky.length];
   }
-  return picks.map((template, i) => ({
+  const queue: PullRequest[] = picks.map((template, i) => ({
     id: `pr-${day}-${i}`,
     author: authors[(seed + i) % authors.length],
     key: `MONO-${4800 + ((day * 37 + i * 131) % 900)}`,
@@ -159,15 +161,55 @@ export function newReviewQueue(s: GameState): PullRequest[] {
     risk: template.risk,
     detail: template.detail,
     status: 'open' as const,
+    ...(i === 0 ? { demoOriginDay: day } : {}),
   }));
+  if (carry) {
+    queue[0] = { ...carry, author: isPresent(s, carry.author) ? carry.author : authors[0], status: 'open', promised: false };
+  }
+  return queue;
 }
 
 export const openPrs = (s: GameState) => s.prs.filter(pr => pr.status === 'open' && isPresent(s, pr.author));
+
+const DEMO_SLOT = 15 * 60;
+const REHEARSAL_MINUTES = 30;
+
+export function settleDemo(s: GameState, events: Outcome[]): PullRequest | undefined {
+  const pr = s.prs.find(pr => pr.demoOriginDay);
+  if (!pr) return;
+  if (pr.rehearsalEnds === undefined || !isPresent(s, pr.author)) {
+    events.push({ text: `${pr.key} is still blocking the team demo. It gets the first review slot next shift.`, tone: 'info' });
+    return { ...pr, rehearsalEnds: undefined };
+  }
+  const onTime = pr.rehearsalEnds <= DEMO_SLOT;
+  const note = onTime ? `Your review of ${pr.key} gave them time to rehearse and run the 15:00 demo.` : `They had to give the ${pr.key} demo in the next morning’s make-up slot.`;
+  remember(s, pr.author, note);
+  events.push({ text: `${nameOf(s, pr.author)}: ${note}`, tone: onTime ? 'good' : 'info' });
+}
+
+export function demoHandoff(s: GameState): string {
+  const pr = s.prs.find(pr => pr.demoOriginDay);
+  if (!pr) return '';
+  const owner = nameOf(s, pr.author);
+  const label = `Day ${pr.demoOriginDay} team demo · ${pr.key}`;
+  if (!isPresent(s, pr.author)) return `${label}: ${owner} has left the team. The demo needs a new owner.`;
+  if (pr.rehearsalEnds === undefined) {
+    const blocker = pr.status === 'blocked' ? 'requested changes' : pr.status === 'approved' ? 'a failing build' : 'your review';
+    return `${label}: ${owner} is waiting on ${blocker}. ${s.time > DEMO_SLOT - REHEARSAL_MINUTES ? 'Too late for today’s 15:00 demo.' : 'Unblock them by 14:30 for a 30-minute rehearsal.'}`;
+  }
+  if (pr.rehearsalEnds > DEMO_SLOT) return `${label}: ${owner} missed the 15:00 slot. Make-up demo booked for tomorrow morning.`;
+  if (s.time < pr.rehearsalEnds) return `${label}: ${owner} is rehearsing. ${Math.ceil(pr.rehearsalEnds - s.time)} work minutes until ready.`;
+  return `${label}: ${owner} ${s.time < DEMO_SLOT ? 'finished rehearsal. Ready for 15:00.' : 'gave the 15:00 demo.'}`;
+}
 
 export function resolvePr(s: GameState, prId: string, choice: 'approve' | 'review' | 'block'): Outcome {
   const pr = s.prs.find(p => p.id === prId);
   if (!pr || pr.status !== 'open') return { text: 'That review is no longer in your queue.', tone: 'info' };
   const outcome = finishReview(s, pr, choice);
+  if (pr.demoOriginDay && (choice === 'review' || (choice === 'approve' && pr.risk === 'clean'))) {
+    pr.rehearsalEnds = s.time + REHEARSAL_MINUTES;
+    outcome.text += ` ${nameOf(s, pr.author)} can start the demo rehearsal now.`;
+  }
   if (pr.promised) {
     const kept = choice === 'review' && s.time <= 12 * 60;
     const note = kept ? `You promised to read ${pr.key} by lunch and actually did.`
@@ -423,6 +465,8 @@ export function validTeammateSave(data: Record<string, unknown>): boolean {
       if (!Number.isFinite(pr.lines) || !PR_STATUSES.includes(pr.status as PullRequest['status'])) return false;
       if (pr.risk !== 'clean' && pr.risk !== 'risky') return false;
       if (pr.promised !== undefined && typeof pr.promised !== 'boolean') return false;
+      if (pr.demoOriginDay !== undefined && (!Number.isSafeInteger(pr.demoOriginDay) || Number(pr.demoOriginDay) < 1)) return false;
+      if (pr.rehearsalEnds !== undefined && (!pr.demoOriginDay || !Number.isFinite(pr.rehearsalEnds) || Number(pr.rehearsalEnds) < 0 || Number(pr.rehearsalEnds) > 1440 + REHEARSAL_MINUTES)) return false;
     }
   }
   if (data.memory !== undefined) {

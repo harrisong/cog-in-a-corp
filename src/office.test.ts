@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COLLEAGUES } from './data';
 import { OFFICE_EVENTS, activeEvent, eventById, newEventQueue, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, loadGame, newGame, nextDay, tick, type GameState } from './simulation';
-import { moodOf, present, resolvePr } from './teammates';
+import { demoHandoff, moodOf, present, resolvePr } from './teammates';
 
 const advance = (s: GameState, seconds: number) => {
   const events = [];
@@ -218,6 +218,29 @@ describe('the small rituals that are most of the job', () => {
     applyAction(s, 'standup', 'standup-review');
     s.time = 12 * 60 - 10;
     expect(resolvePr(s, s.prs[0].id, 'review').text).toContain('lunch came and went');
+  });
+
+  it('keeps the same blocker across shifts until the owner can rehearse', () => {
+    const s = newGame('Cog', 'ic', 'seattle');
+    const blocker = s.prs[0];
+    resolvePr(s, blocker.id, 'block');
+    nextDay(s);
+    expect(s.prs[0]).toMatchObject({ id: blocker.id, author: blocker.author, status: 'open', demoOriginDay: 1 });
+    s.time = 14 * 60 + 19;
+    resolvePr(s, blocker.id, 'review');
+    expect(demoHandoff(loadGame(JSON.stringify(s))!)).toContain('30 work minutes');
+    s.time = 15 * 60;
+    expect(demoHandoff(s)).toContain('gave the 15:00 demo');
+    nextDay(s);
+    expect(s.prs[0].demoOriginDay).toBe(3);
+  });
+
+  it('books the next morning when the review leaves too little rehearsal time', () => {
+    const s = newGame('Cog', 'ic', 'seattle');
+    s.time = 14 * 60 + 20;
+    resolvePr(s, s.prs[0].id, 'review');
+    expect(demoHandoff(s)).toContain('Make-up demo');
+    expect(nextDay(s).some(event => event.text.includes('make-up slot'))).toBe(true);
   });
 
   it('charges you tomorrow for opening a window instead of sending a sick colleague home', () => {

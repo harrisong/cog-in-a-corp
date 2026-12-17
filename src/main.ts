@@ -7,7 +7,7 @@ import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
 import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, clamp, dailyScore, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
-import { MOOD_LINES, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
+import { MOOD_LINES, demoHandoff, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
 import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, type WorkSchedule, type Workplace } from './work-life';
 import { OfficeWorld } from './world';
 import { OfficeAudio } from './audio';
@@ -299,6 +299,7 @@ function interaction(target: string) {
   const actions = actionsFor(state, target);
   showModal(`${modalHeader(`${colleague ? 'A FELLOW COG' : `${state.workplace === 'home' ? 'HOME' : 'FLOOR 04'} / ${info.marker}`} <span class="paused-label">TIME PAUSED</span>`, escape(info.name), escape(info.subtitle))}
     ${colleague ? teammatePanel(target) : ''}
+    ${colleague && state.prs.some(pr => pr.demoOriginDay && pr.author === target) ? `<div class="context-banner">${icon('people')} ${escape(demoHandoff(state))}</div>` : ''}
     ${target === 'cafe' ? `<button class="action-card" data-coffee-arcade><span><strong>Break-room arcade: Brew Bisect</strong><small>Find the commit that broke the coffee machine before CI cuts you off.</small></span><span class="action-tag">PLAY ${icon('arrow')}</span></button>` : ''}
     ${target === 'standup' ? `<div class="context-banner ${standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? 'Today’s standup is done. Fifteen minutes, spent.' : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
     ${target === 'desk' && openPrs(state).length ? `<div class="context-banner">${icon('review')} ${openPrs(state).length} review${openPrs(state).length > 1 ? 's' : ''} waiting on you — ${openPrs(state).map(pr => escape(`${pr.key} (${nameOf(state!, pr.author)})`)).join(', ')}.</div>` : ''}
@@ -494,8 +495,10 @@ function openReviewQueue() {
   activeTarget = 'desk';
   const waiting = openPrs(state);
   const handled = state.prs.filter(pr => pr.status !== 'open');
+  const demo = demoHandoff(state);
   showModal(`${modalHeader('CODE REVIEW / YOUR QUEUE <span class="paused-label">TIME PAUSED</span>', 'Somebody is blocked on you.', 'Approving is instant, reading takes eleven minutes, and the difference shows up in production about a day later.')}
     ${waiting.map(pr => `<div class="pr-card ${pr.risk}">
+      ${pr.demoOriginDay ? '<div class="eyebrow">BLOCKS TEAM DEMO</div>' : ''}
       ${pr.promised ? `<div class="eyebrow">${state!.time >= 720 ? 'LUNCH HAS PASSED' : 'DUE BY 12:00'} · YOU PROMISED TO READ THIS ONE</div>` : ''}
       <div class="pr-head"><strong>${pr.key} · ${escape(pr.title)}</strong><span>${escape(nameOf(state!, pr.author))} · +${pr.lines} lines · ${moodOf(state!, pr.author) === 'blocked' ? 'BLOCKED AND WAITING' : 'OPEN'}</span></div>
       <div class="pr-actions">
@@ -508,6 +511,7 @@ function openReviewQueue() {
       <summary><span class="pr-chip ${pr.status}">${escape(pr.key)} · ${pr.status.toUpperCase()}</span> ${escape(nameOf(state!, pr.author))} · ${escape(pr.title)}</summary>
       <p>${pr.status === 'reviewed' ? escape(pr.detail) : pr.status === 'approved' ? 'Approved from the title. No diff notes recorded.' : 'Requested changes on naming. The author is waiting on another round.'}</p>
     </details>`).join('')}</div>` : ''}
+    ${demo ? `<div class="context-banner" data-demo-handoff>${icon('people')} ${escape(demo)}</div>` : ''}
     ${!waiting.length ? `<div class="context-banner">${icon('check')} No open reviews left in your queue.</div>` : ''}
     <div class="context-banner">${icon('review')} A review you wave through does not stay waved through. Risky changes you approve without reading page you later the same shift — with your name in the approval log.</div>`, true);
 }
@@ -592,6 +596,8 @@ function teamDebrief() {
     `${icon('review')} Reviews: ${reviewed.length} read properly, ${stamped.length} waved through, ${blocked.length} blocked, ${ignored.length} left open overnight.`,
     `${icon('people')} Standup: ${state.standup === 'done' ? 'you showed up and said something true.' : 'missed — −4 team spirit, −2 team trust at clock-out.'}`,
   ];
+  const demo = demoHandoff(state);
+  if (demo) lines.push(`${icon('people')} ${escape(demo)}`);
   if (state.inheritedWork) lines.push(`${icon('bolt')} You are carrying the work of ${state.inheritedWork} ${state.inheritedWork > 1 ? 'people' : 'person'} who left. It costs energy every day and 15 personal minutes every morning.`);
   if (atRisk.length) lines.push(`${icon('heart')} ${atRisk.map(c => escape(nameOf(state!, c.id))).join(' and ')} ${atRisk.length > 1 ? 'are' : 'is'} one more bad shift from resigning.`);
   return `<div class="team-debrief ${ignored.length || state.standup !== 'done' || atRisk.length ? 'warn' : ''}">${lines.map(line => `<p>${line}</p>`).join('')}</div>`;

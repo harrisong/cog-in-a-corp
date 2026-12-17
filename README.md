@@ -159,6 +159,8 @@ Reviews also run in the other direction. **Somebody has to approve your merge.**
 
 ### Teammates who remember
 
+One review in **R** is marked **BLOCKS TEAM DEMO**. Its author needs 30 work minutes to rehearse for the 15:00 slot. Finish a careful review (or approve a genuinely clean change) by 14:30 and they can make it; finish later and they get the following morning’s make-up slot. A request for changes, an unread broken build, or no review carries the same ticket into the next shift. Check **R**, talk to the owner, or open the shift debrief to see where the handoff stands.
+
 Every colleague keeps a short list of what you actually did, visible in their interaction panel along with the mood they are in today — *focused, blocked, burned out, energised, guarded,* or *done with this*.
 
 - **Pair on the ugly part** — 20 minutes for −18 unreviewed code, +12 ticket progress, +14 trust. A genuine alternative to pressing Enter again.
