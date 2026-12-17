@@ -122,7 +122,20 @@ assert.equal(await page.locator('[data-action=agent-console]').isDisabled(), tru
 await page.keyboard.press('Escape');
 
 await station('The alignment room', -17, -12); await action('meeting-evidence');
-await station('The golden handcuffs café', 17, 11); await action('clan-noodle');
+await station('The golden handcuffs café', 17, 11);
+await page.locator('[data-coffee-arcade]').click();
+const coffeeTime = await page.evaluate(() => window.__COG__.snapshot().time);
+for (let run = 0; run < 4; run++) {
+  const builds = page.locator('[data-brew]');
+  await builds.nth(Math.floor(await builds.count() / 2)).click();
+}
+assert.match(await page.locator('#coffee-arcade h3').innerText(), /Coffee restored/);
+await page.locator('[data-duck]').click({ clickCount: 3 });
+assert.match(await page.locator('[data-quack]').innerText(), /Staff Engineer/);
+await page.locator('[data-rebrew]').click();
+assert.equal(await page.locator('[data-brew]').count(), 15);
+assert.equal(await page.evaluate(() => window.__COG__.snapshot().time), coffeeTime);
+await page.locator('[data-cafe]').click(); await action('clan-noodle');
 await station('Focus pods', -20, 12); await action('hide');
 await page.waitForFunction(() => window.__COG__.snapshot().completed.includes('hide'), undefined, { timeout: 60000 });
 

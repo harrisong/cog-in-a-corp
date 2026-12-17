@@ -2,6 +2,7 @@ import './style.css';
 import './work-life.css';
 import './agent.css';
 import './office.css';
+import { startCoffeeArcade } from './coffee-arcade';
 import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning, newAgentSession, reviewBranch, ticketOf, type AgentChoice } from './agent';
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
 import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
@@ -290,6 +291,7 @@ function interaction(target: string) {
   const actions = actionsFor(state, target);
   showModal(`${modalHeader(`${colleague ? 'A FELLOW COG' : `${state.workplace === 'home' ? 'HOME' : 'FLOOR 04'} / ${info.marker}`} <span class="paused-label">TIME PAUSED</span>`, escape(info.name), escape(info.subtitle))}
     ${colleague ? teammatePanel(target) : ''}
+    ${target === 'cafe' ? `<button class="action-card" data-coffee-arcade><span><strong>Break-room arcade: Brew Bisect</strong><small>Find the commit that broke the coffee machine before CI cuts you off.</small></span><span class="action-tag">PLAY ${icon('arrow')}</span></button>` : ''}
     ${target === 'standup' ? `<div class="context-banner ${standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? 'Today’s standup is done. Fifteen minutes, spent.' : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
     ${target === 'desk' && openPrs(state).length ? `<div class="context-banner">${icon('review')} ${openPrs(state).length} review${openPrs(state).length > 1 ? 's' : ''} waiting on you — ${openPrs(state).map(pr => escape(`${pr.key} (${nameOf(state!, pr.author)})`)).join(', ')}.</div>` : ''}
     ${target === 'server' && state.incident !== 'stable' ? `<div class="context-banner ${state.incident === 'resolved' ? '' : 'danger'}">${icon('bolt')} ${state.incident === 'resolved' ? 'Service restored. You saved the day.' : `SEV-1 · ${Math.ceil(state.incidentRemaining)}s remaining · ${state.incident === 'diagnosed' ? 'Root cause isolated. Roll back.' : 'Diagnosis required.'}`}</div>` : ''}
@@ -606,6 +608,11 @@ function endShift() {
 document.addEventListener('click', e => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('button');
   if (!button) return;
+  if (button.hasAttribute('data-coffee-arcade')) {
+    showModal(`${modalHeader('BREAK-ROOM ARCADE · TIME PAUSED', 'Brew Bisect', 'Sixteen commits. Four CI runs. One very long coffee queue.')}<section id="coffee-arcade"></section><button class="text-button" data-cafe>Back to the lunch menu</button>`);
+    startCoffeeArcade($('#coffee-arcade')); return;
+  }
+  if (button.hasAttribute('data-cafe')) { interaction('cafe'); return; }
   if (button.hasAttribute('data-close')) closeModal();
   if (button.dataset.track) { trackedMission = button.dataset.track; updateHud(); }
   if (button.dataset.journalTrack) { trackedMission = button.dataset.journalTrack; closeModal(); updateHud(); }
