@@ -315,6 +315,15 @@ export class OfficeWorld {
     }
     this.text('THE GOLDEN HANDCUFFS CAFÉ', 20, 0.09, 5.4, 11, '#7d654c', '#d9c4a1', true);
     this.plant(26, 19.2, 1.1);
+    // Upright arcade cabinet: lit marquee, CRT, joystick and two buttons.
+    this.box(22, 1.45, 17.5, 1.9, 2.9, 1.25, '#344258');
+    this.solid(22, 17.7, 2, 1.7);
+    this.box(22, 2, 18.14, 1.5, 0.94, 0.06, '#246372');
+    this.text('PRESS E TO PLAY', 22, 2, 18.18, 1.4, '#a9fff1', '#246372');
+    this.text('PLAYGROUND', 22, 2.7, 18.14, 1.8, '#223445', '#8fe8ed');
+    this.box(22, 1.35, 18.2, 2, 0.18, 0.6, '#647889');
+    this.cylinder(21.5, 1.58, 18.25, 0.075, 0.3, '#ff937d');
+    for (const x of [22.35, 22.65]) this.cylinder(x, 1.47, 18.25, 0.1, 0.07, '#f6c76e');
     // Bathroom cubicles and a deliberately obvious entrance.
     this.box(24, 0.055, -1, 6, 0.06, 8, '#abc7cd');
     for (const z of [-3, 1]) {

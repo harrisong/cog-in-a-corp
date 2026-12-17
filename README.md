@@ -183,6 +183,10 @@ Each has two or three options with different prices, and several write a line in
 - **Rubber duck** — explain it out loud, say "oh", delete sixty lines. −8 unreviewed code, −9 stress.
 - **Write the runbook nobody asked for** — 25 minutes for +5 reputation, +5 team trust, −4 heat. Nobody reads it until 03:00 on a Sunday.
 
+### Office arcade: Harrison’s Playground
+
+On office days, the café also has a freestanding **Harrison’s Playground** cabinet (map marker **12**). Walk up, press **E** or tap the interaction prompt, and use **Explore** on the cabinet screen to pick Snake, Pong, Keep It Running, or another game from [the live Playground](https://harrisonng.dev/playground.html). It needs an internet connection. **Leave the cabinet** returns you to the same spot and resumes your shift.
+
 ### Break-room arcade: Brew Bisect
 
 Visit the café (or your WFH kitchen), interact, and choose **Brew Bisect**. Build #0 makes coffee and build #16 is broken. You get four CI runs to isolate the first bad commit before the queue mutinies. The shift clock pauses while you play, and **Another outage?** deals a fresh puzzle. The little duck beside the machine has been here longer than anyone.

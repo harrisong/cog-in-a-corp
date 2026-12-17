@@ -168,6 +168,7 @@ try {
 }
 
 const modal = $<HTMLDialogElement>('#modal');
+const playgroundUrl = 'https://harrisonng.dev/playground.html#snake';
 function showModal(content: string, wide = false) {
   world.keys.clear();
   agentConsoleOpen = false;
@@ -183,6 +184,7 @@ function closeModal() {
 modal.addEventListener('close', () => {
   // Native close events are queued; a fast E press may already have reopened the dialog.
   if (modal.open) return;
+  modal.querySelector('.playground-screen')?.remove();
   activeTarget = null; agentConsoleOpen = false; world.keys.clear(); world.setMap($('#minimap'));
 });
 modal.addEventListener('click', event => {
@@ -287,6 +289,12 @@ function teammatePanel(id: string) {
 function interaction(target: string) {
   if (!state) return;
   activeTarget = target;
+  if (target === 'arcade' && state.workplace === 'office') {
+    showModal(`${modalHeader('OFFICE ARCADE · SHIFT PAUSED', 'Harrison’s Playground', 'Pick a game from Explore below. Your shift will be here when you get back.')}
+      <div class="playground-controls"><button class="secondary-button" data-close>Leave the cabinet</button><a href="${playgroundUrl}" target="_blank" rel="noopener noreferrer">Open Playground in a new tab ↗</a></div>
+      <iframe class="playground-screen" title="Harrison’s Playground games" src="${playgroundUrl}" sandbox="allow-scripts allow-same-origin allow-downloads"></iframe>`, true);
+    return;
+  }
   const info = targetInfo(target), colleague = COLLEAGUES.find(c => c.id === target);
   const actions = actionsFor(state, target);
   showModal(`${modalHeader(`${colleague ? 'A FELLOW COG' : `${state.workplace === 'home' ? 'HOME' : 'FLOOR 04'} / ${info.marker}`} <span class="paused-label">TIME PAUSED</span>`, escape(info.name), escape(info.subtitle))}
