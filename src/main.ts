@@ -790,6 +790,14 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) {
   Object.assign(window, { __COG__: {
     snapshot: () => state ? structuredClone(state) : null,
+    // Advance idle simulation without making software WebGL render a minute of frames.
+    idle: (seconds: number) => {
+      if (!state || modal.open || document.hidden || !Number.isFinite(seconds)) return;
+      for (let remaining = Math.min(seconds, 120); remaining > 0; remaining -= 0.25) {
+        tick(state, Math.min(remaining, 0.25), false, false, wasWatched).forEach(toast);
+      }
+      updateHud();
+    },
     position: () => ({ x: world.position.x, z: world.position.z }),
     warp: (x: number, z: number) => { world.position.set(x, 0, z); world.keys.clear(); },
     colliders: () => structuredClone(world.colliders),

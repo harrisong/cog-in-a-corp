@@ -238,7 +238,11 @@ await page.screenshot({ path: 'artifacts/09-home-office.png' });
 // Standup from the pacing rug, then the day's unscripted interruption.
 await station('The standup pacing rug', 4, 5); await action('standup-blockers');
 assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.includes('standup'));
-await page.waitForFunction(() => !!window.__COG__.snapshot().event, undefined, { timeout: 120000 });
+await page.evaluate(() => {
+  const shift = window.__COG__.snapshot();
+  window.__COG__.idle(Math.max(0, shift.nextEventAt - shift.elapsed) + 0.25);
+});
+assert.ok(await page.evaluate(() => window.__COG__.snapshot().event), 'an interruption arrives when its simulation timer expires');
 const interrupted = await page.evaluate(() => window.__COG__.snapshot());
 await page.keyboard.press('KeyG');
 await page.locator('[data-event-option]').first().waitFor({ state: 'visible' });
