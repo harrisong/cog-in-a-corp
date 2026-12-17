@@ -122,7 +122,20 @@ assert.equal(await page.locator('[data-action=agent-console]').isDisabled(), tru
 await page.keyboard.press('Escape');
 
 await station('The alignment room', -17, -12); await action('meeting-evidence');
-await station('The golden handcuffs café', 17, 11); await action('clan-noodle');
+await station('The golden handcuffs café', 17, 11);
+await page.locator('[data-coffee-arcade]').click();
+const coffeeTime = await page.evaluate(() => window.__COG__.snapshot().time);
+for (let run = 0; run < 4; run++) {
+  const builds = page.locator('[data-brew]');
+  await builds.nth(Math.floor(await builds.count() / 2)).click();
+}
+assert.match(await page.locator('#coffee-arcade h3').innerText(), /Coffee restored/);
+await page.locator('[data-duck]').click({ clickCount: 3 });
+assert.match(await page.locator('[data-quack]').innerText(), /Staff Engineer/);
+await page.locator('[data-rebrew]').click();
+assert.equal(await page.locator('[data-brew]').count(), 15);
+assert.equal(await page.evaluate(() => window.__COG__.snapshot().time), coffeeTime);
+await page.locator('[data-cafe]').click(); await action('clan-noodle');
 await station('Focus pods', -20, 12); await action('hide');
 await page.waitForFunction(() => window.__COG__.snapshot().completed.includes('hide'), undefined, { timeout: 60000 });
 
@@ -163,7 +176,7 @@ const portrait = await page.evaluate(() => {
 await page.locator('[data-face=player]').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: Buffer.from(portrait, 'base64') });
 await page.waitForFunction(() => !!window.__COG__.snapshot().faces.player);
 await page.locator('#cast-form button[type=submit]').click();
-await page.keyboard.press('KeyE');
+await station('The corner office', -5, -15);
 await page.locator('[data-action=review-team]').click();
 await page.locator('[name=rating-alex]').selectOption('5');
 await page.locator('#scorecard-form button[type=submit]').click();
@@ -246,7 +259,10 @@ await page.locator('[data-contact=alex]').click();
 assert.equal(await page.locator('#modal h2').textContent(), 'Taylor');
 await action('talk:alex');
 await page.keyboard.press('KeyE'); await action('meeting-evidence');
-await station('Your own kitchen', 8, -5); await action('clan-noodle');
+await station('Your own kitchen', 8, -5);
+await page.locator('[data-coffee-arcade]').click();
+assert.equal(await page.locator('[data-brew]').count(), 15);
+await page.locator('[data-cafe]').click(); await action('clan-noodle');
 await station('Sofa & focus time', -8, 3); await action('personal-time');
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).freeTime, 90);
 await page.keyboard.press('KeyE'); await action('hide');
