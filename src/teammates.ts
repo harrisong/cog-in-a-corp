@@ -19,6 +19,7 @@ export interface PullRequest {
   risk: 'clean' | 'risky';
   detail: string;
   status: 'open' | 'approved' | 'reviewed' | 'blocked';
+  promised?: boolean;
 }
 
 /** A declarative bundle of consequences, so events and conversations share one applier. */
@@ -166,6 +167,19 @@ export const openPrs = (s: GameState) => s.prs.filter(pr => pr.status === 'open'
 export function resolvePr(s: GameState, prId: string, choice: 'approve' | 'review' | 'block'): Outcome {
   const pr = s.prs.find(p => p.id === prId);
   if (!pr || pr.status !== 'open') return { text: 'That review is no longer in your queue.', tone: 'info' };
+  const outcome = finishReview(s, pr, choice);
+  if (pr.promised) {
+    const kept = choice === 'review' && s.time <= 12 * 60;
+    const note = kept ? `You promised to read ${pr.key} by lunch and actually did.`
+      : choice === 'review' ? `You got to ${pr.key}, but lunch came and went first.`
+      : `You promised to read ${pr.key}. A button click wasn’t what they had in mind.`;
+    remember(s, pr.author, note, kept ? 4 : -2);
+    outcome.text += ` ${note}`;
+  }
+  return outcome;
+}
+
+function finishReview(s: GameState, pr: PullRequest, choice: 'approve' | 'review' | 'block'): Outcome {
   const who = nameOf(s, pr.author);
   if (choice === 'approve') {
     pr.status = 'approved';
@@ -358,9 +372,11 @@ export function settleTeammates(s: GameState): Outcome[] {
   const events: Outcome[] = [];
   const ignored = openPrs(s);
   // Saying a time out loud in standup and then not doing it costs double.
-  const promised = s.flags.includes('review-promise') && ignored.length;
+  // Older saves recorded the pledge without identifying its ticket.
+  const legacyPromise = s.flags.includes('review-promise');
+  const promised = ignored.some(pr => pr.promised || legacyPromise);
   for (const pr of ignored) {
-    remember(s, pr.author, `They waited the whole day for a review on ${pr.key} that never came.`, promised ? -10 : -5);
+    remember(s, pr.author, `They waited the whole day for a review on ${pr.key} that never came.`, pr.promised || legacyPromise ? -10 : -5);
   }
   if (ignored.length) {
     applyEffects(s, { spirit: -2 * ignored.length, trust: promised ? -4 : 0 });
@@ -406,6 +422,7 @@ export function validTeammateSave(data: Record<string, unknown>): boolean {
       }
       if (!Number.isFinite(pr.lines) || !PR_STATUSES.includes(pr.status as PullRequest['status'])) return false;
       if (pr.risk !== 'clean' && pr.risk !== 'risky') return false;
+      if (pr.promised !== undefined && typeof pr.promised !== 'boolean') return false;
     }
   }
   if (data.memory !== undefined) {

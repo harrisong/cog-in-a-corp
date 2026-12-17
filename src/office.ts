@@ -262,7 +262,7 @@ export function resolveStandup(s: GameState, action: string): Outcome | null {
     case 'standup-review':
       if (!queued) return { text: 'Your review queue is already clear.', tone: 'info' };
       s.standup = 'done';
-      s.flags.push('review-promise');
+      queued.promised = true;
       applyEffects(s, { minutes: 14, trust: 3, spirit: 4, score: 60 });
       return { text: `“I’ll have ${queued.key} reviewed before lunch.” Said out loud, in front of people. Now you have to actually do it — which is the entire mechanism. +3 team trust.`, tone: 'good' };
     case 'standup-ramble':

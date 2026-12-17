@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COLLEAGUES } from './data';
 import { OFFICE_EVENTS, activeEvent, eventById, newEventQueue, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, loadGame, newGame, nextDay, tick, type GameState } from './simulation';
-import { moodOf, present } from './teammates';
+import { moodOf, present, resolvePr } from './teammates';
 
 const advance = (s: GameState, seconds: number) => {
   const events = [];
@@ -192,7 +192,7 @@ describe('the small rituals that are most of the job', () => {
     const promised = newGame('Cog', 'ic', 'seattle');
     applyAction(quiet, 'standup', 'standup-blockers');
     applyAction(promised, 'standup', 'standup-review');
-    expect(promised.flags).toContain('review-promise');
+    expect(promised.prs[0].promised).toBe(true);
     const author = promised.prs[0].author;
     for (const s of [quiet, promised]) { s.event = null; s.eventQueue = []; }
     const consequences = nextDay(promised);
@@ -200,6 +200,24 @@ describe('the small rituals that are most of the job', () => {
     expect(consequences.some(e => e.text.includes('broken commitment'))).toBe(true);
     expect(promised.relationships[author]).toBeLessThan(quiet.relationships[author]);
     expect(promised.teamTrust).toBeLessThan(quiet.teamTrust);
+  });
+
+  it('keeps a saved standup promise when the named review finishes by noon, even with other PRs open', () => {
+    const original = newGame('Cog', 'ic', 'seattle');
+    applyAction(original, 'standup', 'standup-review');
+    const s = loadGame(JSON.stringify(original))!;
+    s.time = 12 * 60 - 11;
+    const [pledge] = s.prs;
+    expect(resolvePr(s, pledge.id, 'review').text).toContain('actually did');
+    expect(s.memory[pledge.author].join(' ')).toContain('by lunch');
+    expect(nextDay(s).some(event => event.text.includes('broken commitment'))).toBe(false);
+  });
+
+  it('counts the time spent reading against the lunch deadline', () => {
+    const s = newGame('Cog', 'ic', 'seattle');
+    applyAction(s, 'standup', 'standup-review');
+    s.time = 12 * 60 - 10;
+    expect(resolvePr(s, s.prs[0].id, 'review').text).toContain('lunch came and went');
   });
 
   it('charges you tomorrow for opening a window instead of sending a sick colleague home', () => {

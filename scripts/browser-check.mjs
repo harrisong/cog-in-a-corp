@@ -244,8 +244,14 @@ for (const [id, x, z] of [['desk', -7, -5], ['standup', 4, 5], ['meeting', 0, -6
 }
 await page.screenshot({ path: 'artifacts/09-home-office.png' });
 // Standup from the pacing rug, then the day's unscripted interruption.
-await station('The standup pacing rug', 4, 5); await action('standup-blockers');
+await station('The standup pacing rug', 4, 5); await action('standup-review');
 assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.includes('standup'));
+await page.keyboard.press('KeyR');
+const pledgedCard = page.locator('.pr-card').filter({ hasText: 'YOU PROMISED TO READ THIS ONE' });
+assert.equal(await pledgedCard.count(), 1);
+await pledgedCard.locator('[data-pr-choice=review]').click();
+assert.ok(await page.evaluate(() => Object.values(window.__COG__.snapshot().memory).flat().some(note => note.includes('by lunch and actually did'))));
+await page.keyboard.press('Escape');
 await page.evaluate(() => {
   const shift = window.__COG__.snapshot();
   window.__COG__.idle(Math.max(0, shift.nextEventAt - shift.elapsed) + 0.25);
