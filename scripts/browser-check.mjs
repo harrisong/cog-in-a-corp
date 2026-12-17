@@ -250,6 +250,7 @@ await page.keyboard.press('KeyR');
 const pledgedCard = page.locator('.pr-card').filter({ hasText: 'YOU PROMISED TO READ THIS ONE' });
 assert.equal(await pledgedCard.count(), 1);
 await pledgedCard.locator('[data-pr-choice=review]').click();
+assert.match(await page.locator('[data-demo-handoff]').innerText(), /is rehearsing/);
 assert.ok(await page.evaluate(() => Object.values(window.__COG__.snapshot().memory).flat().some(note => note.includes('by lunch and actually did'))));
 await page.keyboard.press('Escape');
 await page.evaluate(() => {

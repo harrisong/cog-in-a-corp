@@ -5,7 +5,7 @@ import {
   validOfficeSave, STANDUP_DEADLINE,
 } from './office';
 import {
-  applySocialAction, isPresent, nameOf, newReviewQueue, openPrs, remember, settleTeammates,
+  applySocialAction, isPresent, nameOf, newReviewQueue, openPrs, remember, settleDemo, settleTeammates,
   teammateActions, reviewerFor, validTeammateSave, type PullRequest,
 } from './teammates';
 import { adjustTeam, beginWorkday, newWorkLife, nextWorkplace, settleWorkday, validWorkLifeSave, type WorkLifeState, type WorkSchedule } from './work-life';
@@ -486,6 +486,7 @@ export function nextDay(s: GameState): Outcome[] {
   const workplace = nextWorkplace(s);
   s.lastDayScore = dailyScore(s);
   const consequences = settleTeammates(s);
+  const demoBlocker = settleDemo(s, consequences);
   const exposed = s.flags.includes('exposed');
   settleWorkday(s); s.day++; s.time = 540;
   s.workplace = workplace; s.nextWorkplace = null;
@@ -499,7 +500,7 @@ export function nextDay(s: GameState): Outcome[] {
   // Interruptions arrive a little way into the shift, not at 09:00:01.
   s.event = null; s.nextEventAt = s.elapsed + 60;
   beginWorkday(s);
-  s.prs = newReviewQueue(s);
+  s.prs = newReviewQueue(s, demoBlocker);
   s.eventQueue = newEventQueue(s.day, s.workplace);
   // Somebody left, and their work did not leave with them.
   s.freeTime = Math.max(0, s.freeTime - 15 * s.inheritedWork);
