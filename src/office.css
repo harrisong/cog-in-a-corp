@@ -139,3 +139,6 @@
   .memory-list p { font-size: 9px; }
   .team-debrief p { font-size: 9px; }
 }
+.playground-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+.playground-controls a { color: var(--mint); font-size: 0.8rem; }
+.playground-screen { display: block; width: 100%; height: 62dvh; border: 2px solid #647889; border-radius: 8px; background: #fff; }

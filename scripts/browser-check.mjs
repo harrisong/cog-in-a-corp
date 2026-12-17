@@ -31,7 +31,7 @@ for (let i = 0; i < queue.length; i++) {
     if (!visited.has(key) && !blocked(nx / 2, nz / 2)) { visited.add(key); queue.push([nx, nz]); }
   }
 }
-for (const [id, x, z] of [['desk', -9, 4.5], ['standup', 2, 11], ['meeting', -17, -12], ['cafe', 17, 11], ['pod', -20, 12], ['server', 19, -12], ['hr', 7, -14], ['executive', -5, -15], ['bathroom', 22, 0], ['exit', 0, 17], ['lounge', -18.5, -2]]) {
+for (const [id, x, z] of [['desk', -9, 4.5], ['standup', 2, 11], ['meeting', -17, -12], ['cafe', 17, 11], ['arcade', 22, 19.5], ['pod', -20, 12], ['server', 19, -12], ['hr', 7, -14], ['executive', -5, -15], ['bathroom', 22, 0], ['exit', 0, 17], ['lounge', -18.5, -2]]) {
   assert.ok(visited.has(`${x * 2},${z * 2}`), `${id} is reachable around office furniture`);
 }
 const before = await page.evaluate(() => window.__COG__.position());

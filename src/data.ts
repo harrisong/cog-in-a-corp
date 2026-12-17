@@ -17,7 +17,7 @@ export const CAMPUSES = {
 } as const;
 export type Campus = keyof typeof CAMPUSES;
 
-export type StationId = 'desk' | 'standup' | 'meeting' | 'cafe' | 'pod' | 'server' | 'hr' | 'executive' | 'bathroom' | 'exit' | 'rooftop';
+export type StationId = 'desk' | 'standup' | 'meeting' | 'cafe' | 'arcade' | 'pod' | 'server' | 'hr' | 'executive' | 'bathroom' | 'exit' | 'rooftop';
 export interface Station {
   id: StationId;
   name: string;
@@ -32,6 +32,7 @@ export const STATIONS: Station[] = [
   { id: 'standup', name: 'The standup huddle', subtitle: 'Fifteen minutes. Every morning. Forever.', x: 2, z: 11, color: '#f6a6bd', marker: '11' },
   { id: 'meeting', name: 'The alignment room', subtitle: 'This could have been an email.', x: -17, z: -12, color: '#bac2ff', marker: '02' },
   { id: 'cafe', name: 'The golden handcuffs café', subtitle: 'A free lunch has a retention target.', x: 17, z: 11, color: '#f6c76e', marker: '03' },
+  { id: 'arcade', name: 'Harrison’s Playground', subtitle: 'Office arcade · No quarters. No sprint points.', x: 22, z: 19.5, color: '#8fe8ed', marker: '12' },
   { id: 'pod', name: 'Focus pods', subtitle: 'Temporarily unavailable.', x: -20, z: 12, color: '#b7f4d0', marker: '04' },
   { id: 'server', name: 'Production', subtitle: 'Five nines. One very tired engineer.', x: 19, z: -12, color: '#ff936f', marker: '05' },
   { id: 'hr', name: 'People experience', subtitle: 'Please attach supporting evidence.', x: 7, z: -14, color: '#bac2ff', marker: '06' },
