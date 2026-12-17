@@ -496,6 +496,7 @@ function openReviewQueue() {
   const handled = state.prs.filter(pr => pr.status !== 'open');
   showModal(`${modalHeader('CODE REVIEW / YOUR QUEUE <span class="paused-label">TIME PAUSED</span>', 'Somebody is blocked on you.', 'Approving is instant, reading takes eleven minutes, and the difference shows up in production about a day later.')}
     ${waiting.map(pr => `<div class="pr-card ${pr.risk}">
+      ${pr.promised ? `<div class="eyebrow">${state!.time >= 720 ? 'LUNCH HAS PASSED' : 'DUE BY 12:00'} · YOU PROMISED TO READ THIS ONE</div>` : ''}
       <div class="pr-head"><strong>${pr.key} · ${escape(pr.title)}</strong><span>${escape(nameOf(state!, pr.author))} · +${pr.lines} lines · ${moodOf(state!, pr.author) === 'blocked' ? 'BLOCKED AND WAITING' : 'OPEN'}</span></div>
       <div class="pr-actions">
         <button class="action-card" data-pr="${pr.id}" data-pr-choice="approve"><span><strong>LGTM 🚀</strong><small>Two minutes. They are unblocked. You have read the title.</small></span><span class="action-tag">FAST ${icon('arrow')}</span></button>
