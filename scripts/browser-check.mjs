@@ -137,7 +137,8 @@ assert.equal(await page.locator('[data-brew]').count(), 15);
 assert.equal(await page.evaluate(() => window.__COG__.snapshot().time), coffeeTime);
 await page.locator('[data-cafe]').click(); await action('clan-noodle');
 await station('Focus pods', -20, 12); await action('hide');
-await page.waitForFunction(() => window.__COG__.snapshot().completed.includes('hide'), undefined, { timeout: 60000 });
+await page.evaluate(() => window.__COG__.idle(10));
+assert.ok(await page.evaluate(() => window.__COG__.snapshot().completed.includes('hide')), 'ten seconds in cover completes the office objective');
 
 await station('Production', 19, -12); await action('incident-start');
 await page.keyboard.press('KeyE');
@@ -238,7 +239,11 @@ await page.screenshot({ path: 'artifacts/09-home-office.png' });
 // Standup from the pacing rug, then the day's unscripted interruption.
 await station('The standup pacing rug', 4, 5); await action('standup-blockers');
 assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.includes('standup'));
-await page.waitForFunction(() => !!window.__COG__.snapshot().event, undefined, { timeout: 120000 });
+await page.evaluate(() => {
+  const shift = window.__COG__.snapshot();
+  window.__COG__.idle(Math.max(0, shift.nextEventAt - shift.elapsed) + 0.25);
+});
+assert.ok(await page.evaluate(() => window.__COG__.snapshot().event), 'an interruption arrives when its simulation timer expires');
 const interrupted = await page.evaluate(() => window.__COG__.snapshot());
 await page.keyboard.press('KeyG');
 await page.locator('[data-event-option]').first().waitFor({ state: 'visible' });
@@ -266,7 +271,8 @@ await page.locator('[data-cafe]').click(); await action('clan-noodle');
 await station('Sofa & focus time', -8, 3); await action('personal-time');
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).freeTime, 90);
 await page.keyboard.press('KeyE'); await action('hide');
-await page.waitForFunction(() => window.__COG__.snapshot().completed.includes('hide'), undefined, { timeout: 60000 });
+await page.evaluate(() => window.__COG__.idle(10));
+assert.ok(await page.evaluate(() => window.__COG__.snapshot().completed.includes('hide')), 'ten seconds of focus completes the home objective');
 await station('Remote incident console', 3, -1); await action('incident-start');
 await page.keyboard.press('KeyE'); await action('diagnose');
 await page.keyboard.press('KeyE'); await action('recover');
