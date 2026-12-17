@@ -10,6 +10,8 @@ The goal is the systemic freedom and consequence of an urban sandbox, translated
 
 ### Design pillars
 
+The long-term target is an authentic workplace simulator in the spirit of **SimCity**, experienced from inside the office. A missed review should matter because a particular colleague is waiting, their work depends on a decision, and tomorrow’s plan changes. Build from those individual causes toward team-wide patterns. Players should be able to trace a consequence back to the people, time, and choices behind it.
+
 1. **Freedom with readable consequences.** Work, socialize, hide, explore, or exploit. Clearly communicate how actions affect other people and the workplace.
 2. **Institutional absurdity, human characters.** People have needs, values, contradictions, and agency beyond their place in the org chart.
 3. **Competence can be heroic.** A well-handled outage should feel as satisfying as a heist.
