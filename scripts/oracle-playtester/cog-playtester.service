@@ -1,0 +1,17 @@
+[Unit]
+Description=Continuously play Cog in a Corp and report reproducible failures
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/timeout --signal=TERM --kill-after=30s 45m /bin/bash /opt/cog-playtester/run.sh
+LoadCredential=github-token:/etc/cog-playtester/github-token
+Restart=always
+RestartSec=5min
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
