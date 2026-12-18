@@ -170,6 +170,8 @@ export function newReviewQueue(s: GameState, carry?: PullRequest): PullRequest[]
 }
 
 export const openPrs = (s: GameState) => s.prs.filter(pr => pr.status === 'open' && isPresent(s, pr.author));
+export const CAREFUL_REVIEW_MINUTES = 11;
+export const REVIEW_PROMISE_DEADLINE = 12 * 60;
 
 const DEMO_SLOT = 15 * 60;
 const REHEARSAL_MINUTES = 30;
@@ -211,7 +213,7 @@ export function resolvePr(s: GameState, prId: string, choice: 'approve' | 'revie
     outcome.text += ` ${nameOf(s, pr.author)} can start the demo rehearsal now.`;
   }
   if (pr.promised) {
-    const kept = choice === 'review' && s.time <= 12 * 60;
+    const kept = choice === 'review' && s.time <= REVIEW_PROMISE_DEADLINE;
     const note = kept ? `You promised to read ${pr.key} by lunch and actually did.`
       : choice === 'review' ? `You got to ${pr.key}, but lunch came and went first.`
       : `You promised to read ${pr.key}. A button click wasn’t what they had in mind.`;
@@ -238,7 +240,7 @@ function finishReview(s: GameState, pr: PullRequest, choice: 'approve' | 'review
   }
   if (choice === 'review') {
     pr.status = 'reviewed';
-    applyEffects(s, { minutes: 11, energy: -5, stress: 2 });
+    applyEffects(s, { minutes: CAREFUL_REVIEW_MINUTES, energy: -5, stress: 2 });
     if (pr.risk === 'risky') {
       applyEffects(s, { reputation: 4, spirit: 4 });
       s.favors[pr.author] = (s.favors[pr.author] ?? 0) + 1;

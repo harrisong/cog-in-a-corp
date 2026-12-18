@@ -7,7 +7,7 @@ import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
 import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, clamp, dailyScore, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
-import { MOOD_LINES, demoHandoff, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
+import { CAREFUL_REVIEW_MINUTES, MOOD_LINES, REVIEW_PROMISE_DEADLINE, demoHandoff, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
 import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, workPattern, type WorkSchedule, type Workplace } from './work-life';
 import { OfficeWorld } from './world';
 import { OfficeAudio } from './audio';
@@ -510,15 +510,16 @@ function openReviewQueue() {
   activeTarget = 'desk';
   const waiting = openPrs(state);
   const handled = state.prs.filter(pr => pr.status !== 'open');
+  const reviewFinish = Math.min(23 * 60 + 59, state.time + CAREFUL_REVIEW_MINUTES);
   const demo = demoHandoff(state);
   showModal(`${modalHeader('CODE REVIEW / YOUR QUEUE <span class="paused-label">TIME PAUSED</span>', waiting.length ? 'Somebody is blocked on you.' : 'Your review queue is clear.', waiting.length ? 'Approving takes two minutes, reading takes eleven, and the difference can show up in production later this shift.' : 'Revisit today’s decisions and check how the team demo is going.')}
     ${waiting.map(pr => `<div class="pr-card ${pr.risk}">
       ${pr.demoOriginDay ? '<div class="eyebrow">BLOCKS TEAM DEMO</div>' : ''}
-      ${pr.promised ? `<div class="eyebrow">${state!.time >= 720 ? 'LUNCH HAS PASSED' : 'DUE BY 12:00'} · YOU PROMISED TO READ THIS ONE</div>` : ''}
+      ${pr.promised ? `<div class="eyebrow">DUE BY 12:00 · YOU PROMISED TO READ THIS ONE</div>` : ''}
       <div class="pr-head"><strong>${pr.key} · ${escape(pr.title)}</strong><span>${escape(nameOf(state!, pr.author))} · +${pr.lines} lines · ${moodOf(state!, pr.author) === 'blocked' ? 'BLOCKED AND WAITING' : 'OPEN'}</span></div>
       <div class="pr-actions">
         <button class="action-card" data-pr="${pr.id}" data-pr-choice="approve"><span><strong>LGTM 🚀</strong><small>Two minutes. They are unblocked. You have read the title.</small></span><span class="action-tag">FAST ${icon('arrow')}</span></button>
-        <button class="action-card" data-pr="${pr.id}" data-pr-choice="review"><span><strong>Actually read it</strong><small>Eleven minutes and five energy. You will find whatever is in there.</small></span><span class="action-tag">+TRUST ${icon('arrow')}</span></button>
+        <button class="action-card" data-pr="${pr.id}" data-pr-choice="review"><span><strong>Actually read it</strong><small>${CAREFUL_REVIEW_MINUTES} minutes and five energy. Finish by ${timeLabel(Math.ceil(reviewFinish))}.${pr.promised ? (reviewFinish <= REVIEW_PROMISE_DEADLINE ? ' In time for your lunch promise.' : ' Too late for your lunch promise.') : ''}</small></span><span class="action-tag">+TRUST ${icon('arrow')}</span></button>
         <button class="action-card" data-pr="${pr.id}" data-pr-choice="block"><span><strong>Request changes · naming, mostly</strong><small>Twenty-three comments about variable names. They lose a day.</small></span><span class="action-tag">−TRUST ${icon('arrow')}</span></button>
       </div>
     </div>`).join('')}
