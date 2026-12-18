@@ -159,6 +159,7 @@ const time = await page.evaluate(() => window.__COG__.snapshot().incidentRemaini
 await page.screenshot({ path: 'artifacts/04-incident-response.png' });
 assert.equal(await page.evaluate(() => window.__COG__.snapshot().incidentRemaining), time, 'modal pauses incident timer');
 await action('diagnose');
+assert.match(await page.locator('#incident-banner').innerText(), /ROLL BACK AT PRODUCTION/);
 await page.keyboard.press('KeyE'); await action('recover');
 await station('The corner office', -5, -15); await action('review-self');
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 7);
@@ -301,7 +302,9 @@ await page.keyboard.press('KeyE'); await action('hide');
 await page.evaluate(() => window.__COG__.idle(10));
 assert.ok(await page.evaluate(() => window.__COG__.snapshot().completed.includes('hide')), 'ten seconds of focus completes the home objective');
 await station('Remote incident console', 3, -1); await action('incident-start');
+assert.match(await page.locator('#incident-banner').innerText(), /INSPECT METRICS AT REMOTE INCIDENT CONSOLE/);
 await page.keyboard.press('KeyE'); await action('diagnose');
+assert.match(await page.locator('#incident-banner').innerText(), /ROLL BACK AT REMOTE INCIDENT CONSOLE/);
 await page.keyboard.press('KeyE'); await action('recover');
 await station('Review packet corner', -2, -1);
 await page.locator('[data-action=review-team]').click();
