@@ -8,7 +8,7 @@ import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, 
 import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, clamp, dailyScore, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
 import { MOOD_LINES, demoHandoff, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
-import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, type WorkSchedule, type Workplace } from './work-life';
+import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, workPattern, type WorkSchedule, type Workplace } from './work-life';
 import { OfficeWorld } from './world';
 import { OfficeAudio } from './audio';
 
@@ -448,9 +448,15 @@ function lifeSummary() {
 
 function schedulePreview(schedule: WorkSchedule, override: Workplace | null) {
   if (!state) return '';
+  const history = [...state.workHistory, state.workplace];
+  let streak = workdayForecast(state).streak;
   return Array.from({ length: 5 }, (_, i) => {
     const day = state!.day + i + 1, place = i === 0 && override ? override : scheduledWorkplace(schedule, day);
-    return `<div class="calendar-day ${place}"><span>${['MON', 'TUE', 'WED', 'THU', 'FRI'][(day - 1) % 5]} · ${day}</span>${icon(place === 'home' ? 'home' : 'briefcase')}<strong>${place === 'home' ? 'WFH' : 'OFFICE'}</strong></div>`;
+    const pattern = workPattern(place, streak, history);
+    streak = pattern.streak;
+    history.push(place);
+    const warning = pattern.strain ? `<small class="schedule-strain">Strain: ${streak >= 3 ? `${streak} straight WFH` : `${pattern.recentHome} of 5 WFH`}</small>` : '';
+    return `<div class="calendar-day ${place}"><span>${['MON', 'TUE', 'WED', 'THU', 'FRI'][(day - 1) % 5]} · ${day}</span>${icon(place === 'home' ? 'home' : 'briefcase')}<strong>${place === 'home' ? 'WFH' : 'OFFICE'}</strong>${warning}</div>`;
   }).join('');
 }
 

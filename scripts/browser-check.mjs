@@ -214,6 +214,11 @@ assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > in
 await page.setViewportSize({ width: 1440, height: 1000 });
 await page.keyboard.press('KeyB');
 const beforePlanning = await page.evaluate(() => window.__COG__.snapshot());
+await page.locator('#plan-schedule').selectOption('remote');
+assert.match(await page.locator('.calendar-day').nth(2).innerText(), /Strain: 3 straight WFH/);
+await page.locator('#plan-next').selectOption('office');
+assert.equal(await page.locator('.calendar-day').nth(2).locator('.schedule-strain').count(), 0);
+assert.match(await page.locator('.calendar-day').nth(3).innerText(), /Strain: 3 straight WFH/);
 await page.locator('#plan-schedule').selectOption('hybrid');
 await page.locator('#plan-next').selectOption('home');
 await page.screenshot({ path: 'artifacts/08-hybrid-planner.png' });
