@@ -301,7 +301,7 @@ function interaction(target: string) {
     ${colleague ? teammatePanel(target) : ''}
     ${colleague && state.prs.some(pr => pr.demoOriginDay && pr.author === target) ? `<div class="context-banner">${icon('people')} ${escape(demoHandoff(state))}</div>` : ''}
     ${target === 'cafe' ? `<button class="action-card" data-coffee-arcade><span><strong>Break-room arcade: Brew Bisect</strong><small>Find the commit that broke the coffee machine before CI cuts you off.</small></span><span class="action-tag">PLAY ${icon('arrow')}</span></button>` : ''}
-    ${target === 'standup' ? `<div class="context-banner ${standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? 'Today’s standup is done. Fifteen minutes, spent.' : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
+    ${target === 'standup' ? `<div class="context-banner ${state.standup === 'done' || standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? escape(state.standupRecap || 'Today’s standup is done.') : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
     ${target === 'desk' && openPrs(state).length ? `<div class="context-banner">${icon('review')} ${openPrs(state).length} review${openPrs(state).length > 1 ? 's' : ''} waiting on you — ${openPrs(state).map(pr => escape(`${pr.key} (${nameOf(state!, pr.author)})`)).join(', ')}.</div>` : ''}
     ${target === 'server' && state.incident !== 'stable' ? `<div class="context-banner ${state.incident === 'resolved' ? '' : 'danger'}">${icon('bolt')} ${state.incident === 'resolved' ? 'Service restored. You saved the day.' : `SEV-1 · ${Math.ceil(state.incidentRemaining)}s remaining · ${state.incident === 'diagnosed' ? 'Root cause isolated. Roll back.' : 'Diagnosis required.'}`}</div>` : ''}
     ${target === 'desk' && state.pip ? `<div class="context-banner danger">PIP · ${Math.ceil(state.pip)}s remaining · ${state.pipWork}/3 deliverables</div>` : ''}
@@ -598,7 +598,7 @@ function teamDebrief() {
   const atRisk = present(state).filter(c => !c.manager && (state!.relationships[c.id] ?? 50) <= 20);
   const lines = [
     `${icon('review')} Reviews: ${reviewed.length} read properly, ${stamped.length} waved through, ${blocked.length} blocked, ${ignored.length} left open overnight.`,
-    `${icon('people')} Standup: ${state.standup === 'done' ? 'you showed up and said something true.' : 'missed — −4 team spirit, −2 team trust at clock-out.'}`,
+    `${icon('people')} Standup: ${state.standup === 'done' ? escape(state.standupRecap || 'Attended.') : 'missed — −4 team spirit, −2 team trust at clock-out.'}`,
   ];
   const demo = demoHandoff(state);
   if (demo) lines.push(`${icon('people')} ${escape(demo)}`);

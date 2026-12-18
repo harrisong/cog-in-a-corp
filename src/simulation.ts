@@ -69,6 +69,7 @@ export interface GameState extends WorkLifeState {
   /** Who agreed to review your branch today. */
   approver: string;
   standup: 'pending' | 'done' | 'missed';
+  standupRecap: string;
   event: string | null;
   eventQueue: string[];
   eventsSeen: string[];
@@ -96,7 +97,7 @@ export function newGame(name: string, role: Role, campus: Campus, schedule: Work
     company: 'Monolith', mining: false, score: 0, reports: {}, reviewScores: {}, flags: [],
     agent: null, agentShipped: 0, agentTokens: 0,
     prs: [], memory: {}, favors: {}, departed: [], resignWatch: {}, inheritedWork: 0,
-    approver: '', standup: 'pending', event: null, eventQueue: [], eventsSeen: [], nextEventAt: 75,
+    approver: '', standup: 'pending', standupRecap: '', event: null, eventQueue: [], eventsSeen: [], nextEventAt: 75,
     pendingIncident: 0, pendingIncidentPr: '',
   };
   state.prs = newReviewQueue(state);
@@ -289,7 +290,10 @@ export function applyAction(s: GameState, target: string, action: string, rating
   if (!available || available.disabled) return { text: 'That action is not available yet.', tone: 'info' };
   const standup = resolveStandup(s, action);
   if (standup) {
-    if (s.standup === 'done') complete(s, 'standup');
+    if (s.standup === 'done') {
+      complete(s, 'standup');
+      s.standupRecap = standup.text;
+    }
     s.lastResult = standup.text;
     return standup;
   }
@@ -495,7 +499,7 @@ export function nextDay(s: GameState): Outcome[] {
   s.incident = 'stable'; s.incidentRemaining = 150; s.pip = 0; s.pipWork = 0;
   s.cooldowns = {}; s.mining = false; s.reports = {}; s.reviewScores = {}; s.flags = [];
   s.agent = null; // A new day, a new ticket, a fresh context window.
-  s.standup = 'pending'; s.approver = '';
+  s.standup = 'pending'; s.standupRecap = ''; s.approver = '';
   s.pendingIncident = 0; s.pendingIncidentPr = '';
   // Interruptions arrive a little way into the shift, not at 09:00:01.
   s.event = null; s.nextEventAt = s.elapsed + 60;
