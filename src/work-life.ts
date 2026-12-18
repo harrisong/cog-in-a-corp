@@ -83,10 +83,15 @@ export function adjustTeam(s: GameState, trust: number, spirit: number) {
   }
 }
 
+export function workPattern(workplace: Workplace, previousStreak: number, history: Workplace[]) {
+  const streak = workplace === 'home' ? previousStreak + 1 : 0;
+  const recentHome = [...history.slice(-4), workplace].filter(day => day === 'home').length;
+  const strain = workplace === 'home' ? Math.max(0, streak - 2, recentHome - 3) : 0;
+  return { streak, recentHome, strain };
+}
+
 export function workdayForecast(s: GameState) {
-  const streak = s.workplace === 'home' ? s.wfhStreak + 1 : 0;
-  const recentHome = [...s.workHistory.slice(-4), s.workplace].filter(day => day === 'home').length;
-  const strain = s.workplace === 'home' ? Math.max(0, streak - 2, recentHome - 3) : 0;
+  const { streak, recentHome, strain } = workPattern(s.workplace, s.wfhStreak, s.workHistory);
   const overtime = s.time >= 18 * 60;
   const boundary = s.flags.includes('work-boundary');
   return {
