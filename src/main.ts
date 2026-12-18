@@ -351,7 +351,11 @@ function updateHud() {
   $('#watch-status span').textContent = watchedLabel;
   $('#watch-status').classList.toggle('watched', wasWatched || state.heat > 55);
   const banners = [];
-  if (['active', 'diagnosed'].includes(state.incident)) banners.push(`SEV-1 · ${Math.ceil(state.incidentRemaining)}s · ${state.workplace === 'home' ? 'REMOTE INCIDENT CONSOLE' : 'HEAD TO PRODUCTION'}`);
+  if (state.incident === 'active' || state.incident === 'diagnosed') {
+    const nextStep = state.incident === 'diagnosed' ? 'ROLL BACK' : 'INSPECT METRICS';
+    const consoleName = state.workplace === 'home' ? 'REMOTE INCIDENT CONSOLE' : 'PRODUCTION';
+    banners.push(`SEV-1 · ${Math.ceil(state.incidentRemaining)}s · ${nextStep} AT ${consoleName}`);
+  }
   if (state.pip) banners.push(`PIP · ${Math.ceil(state.pip)}s · ${state.pipWork}/3 DELIVERABLES`);
   if (state.agent?.pending) banners.push(`AGENT WAITING ON YOU · ${ticketOf(state.agent).key}`);
   else if (state.agent?.status === 'ready') banners.push(`AGENT BRANCH READY · ${agentVerdict(state.agent, state.teamTrust < 40).label}`);
