@@ -263,6 +263,7 @@ assert.ok((await page.evaluate(() => window.__COG__.snapshot())).completed.inclu
 await page.keyboard.press('KeyR');
 const pledgedCard = page.locator('.pr-card').filter({ hasText: 'YOU PROMISED TO READ THIS ONE' });
 assert.equal(await pledgedCard.count(), 1);
+assert.match(await pledgedCard.locator('[data-pr-choice=review]').innerText(), /Finish by .*In time for your lunch promise/);
 await pledgedCard.locator('[data-pr-choice=review]').click();
 assert.match(await page.locator('[data-demo-handoff]').innerText(), /is rehearsing/);
 assert.ok(await page.evaluate(() => Object.values(window.__COG__.snapshot().memory).flat().some(note => note.includes('by lunch and actually did'))));
