@@ -609,9 +609,12 @@ function teamDebrief() {
   const blocked = state.prs.filter(pr => pr.status === 'blocked');
   const ignored = openPrs(state);
   const atRisk = present(state).filter(c => !c.manager && (state!.relationships[c.id] ?? 50) <= 20);
+  let standupSummary = 'missed — −4 team spirit, −2 team trust at clock-out.';
+  if (state.standup === 'done') standupSummary = escape(state.standupRecap || 'Attended.');
+  else if (standupOpen(state)) standupSummary = 'still open until 10:30. Return to this shift to attend; clocking out now costs 4 team spirit and 2 team trust.';
   const lines = [
     `${icon('review')} Reviews: ${reviewed.length} read properly, ${stamped.length} waved through, ${blocked.length} blocked, ${ignored.length} left open overnight.`,
-    `${icon('people')} Standup: ${state.standup === 'done' ? escape(state.standupRecap || 'Attended.') : 'missed — −4 team spirit, −2 team trust at clock-out.'}`,
+    `${icon('people')} Standup: ${standupSummary}`,
   ];
   const demo = demoHandoff(state);
   if (demo) lines.push(`${icon('people')} ${escape(demo)}`);
