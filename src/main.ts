@@ -298,9 +298,10 @@ function interaction(target: string) {
   }
   const info = targetInfo(target), colleague = COLLEAGUES.find(c => c.id === target);
   const actions = actionsFor(state, target);
+  const demoReview = state.prs.find(pr => pr.demoOriginDay);
   showModal(`${modalHeader(`${colleague ? 'A FELLOW COG' : `${state.workplace === 'home' ? 'HOME' : 'FLOOR 04'} / ${info.marker}`} <span class="paused-label">TIME PAUSED</span>`, escape(info.name), escape(info.subtitle))}
     ${colleague ? teammatePanel(target) : ''}
-    ${colleague && state.prs.some(pr => pr.demoOriginDay && pr.author === target) ? `<div class="context-banner">${icon('people')} ${escape(demoHandoff(state))}</div>` : ''}
+    ${colleague && demoReview?.author === target ? `<div class="context-banner">${icon('people')} ${escape(demoHandoff(state))}</div>` : ''}
     ${target === 'cafe' ? `<button class="action-card" data-coffee-arcade><span><strong>Break-room arcade: Brew Bisect</strong><small>Find the commit that broke the coffee machine before CI cuts you off.</small></span><span class="action-tag">PLAY ${icon('arrow')}</span></button>` : ''}
     ${target === 'standup' ? `<div class="context-banner ${state.standup === 'done' || standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? escape(state.standupRecap || 'Today’s standup is done.') : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
     ${target === 'desk' && openPrs(state).length ? `<div class="context-banner">${icon('review')} ${openPrs(state).length} review${openPrs(state).length > 1 ? 's' : ''} waiting on you — ${openPrs(state).map(pr => escape(`${pr.key} (${nameOf(state!, pr.author)})`)).join(', ')}.</div>` : ''}
@@ -308,7 +309,7 @@ function interaction(target: string) {
     ${target === 'desk' && state.pip ? `<div class="context-banner danger">PIP · ${Math.ceil(state.pip)}s remaining · ${state.pipWork}/3 deliverables</div>` : ''}
     ${target === 'desk' && state.agent && state.agent.status !== 'shipped' ? `<div class="context-banner ${state.agent.slop > 60 ? 'danger' : ''}">${icon('terminal')} ${ticketOf(state.agent).key} · turn ${state.agent.turn} · ${Math.round(state.agent.progress)}% done · ${Math.round(state.agent.slop)}% of the diff unreviewed${state.agent.pending ? ' · the agent is waiting on a decision' : ''}</div>` : ''}
     <div class="action-list">${actions.map(a => `<button class="action-card" data-action="${a.id}" ${a.disabled ? 'disabled' : ''}><span><strong>${escape(a.label)}</strong><small>${escape(a.description)}</small></span><span class="action-tag">${a.disabled ? ((state!.cooldowns[a.id] || 0) > state!.elapsed ? `WAIT ${Math.ceil(state!.cooldowns[a.id] - state!.elapsed)}s` : 'UNAVAILABLE') : a.tag || 'CHOOSE'} ${icon('arrow')}</span></button>`).join('')}</div>
-    ${target === 'meeting' && state.workplace === 'home' ? `<div class="remote-contacts"><span class="eyebrow">CALL A TEAMMATE</span>${present(state).map(c => `<button class="secondary-button" data-contact="${c.id}">${icon('chat')} ${escape(nameOf(state!, c.id))}</button>`).join('')}</div>` : ''}
+    ${target === 'meeting' && state.workplace === 'home' ? `<div class="remote-contacts"><span class="eyebrow">CALL A TEAMMATE</span>${present(state).map(c => `<button class="secondary-button" data-contact="${c.id}">${icon('chat')} ${escape(nameOf(state!, c.id))}${c.id === demoReview?.author ? ` · Demo owner (${escape(demoReview.key)})` : ''}</button>`).join('')}</div>` : ''}
     <div class="modal-bottom"><span>${icon('eye')} Every choice has an org-chart-shaped consequence.</span><button class="text-button" data-close>BACK TO WORK <kbd>ESC</kbd></button></div>`);
 }
 function interact() { if (state && nearest && !modal.open) interaction(nearest); }
