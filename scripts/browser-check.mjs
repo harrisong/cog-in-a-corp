@@ -135,12 +135,18 @@ const coffeeTime = await page.evaluate(() => window.__COG__.snapshot().time);
 for (let run = 0; run < 4; run++) {
   const builds = page.locator('[data-brew]');
   await builds.nth(Math.floor(await builds.count() / 2)).click();
+  if (run === 0) {
+    const firstTestPassed = (await page.locator('#coffee-arcade .memory-list').innerText()).includes('#8 PASS');
+    const range = firstTestPassed ? '#9 through #16' : '#1 through #8';
+    assert.ok((await page.locator('[data-brew-suspects]').innerText()).includes(`8 possible culprits: ${range}`));
+  }
 }
 assert.match(await page.locator('#coffee-arcade h3').innerText(), /Coffee restored/);
 await page.locator('[data-duck]').click({ clickCount: 3 });
 assert.match(await page.locator('[data-quack]').innerText(), /Staff Engineer/);
 await page.locator('[data-rebrew]').click();
 assert.equal(await page.locator('[data-brew]').count(), 15);
+assert.match(await page.locator('[data-brew-suspects]').innerText(), /16 possible culprits: #1 through #16/);
 assert.equal(await page.evaluate(() => window.__COG__.snapshot().time), coffeeTime);
 await page.locator('[data-cafe]').click(); await action('clan-noodle');
 await station('Focus pods', -20, 12); await action('hide');
