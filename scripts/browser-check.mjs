@@ -52,6 +52,10 @@ async function action(id) {
 }
 
 // The morning ritual: fifteen minutes, before 10:30, in front of witnesses.
+await page.locator('#menu-btn').click();
+await page.locator('[data-menu=end]').click();
+assert.match(await page.locator('.team-debrief').innerText(), /Standup: still open until 10:30/);
+await page.locator('.debrief-back').click();
 await station('The standup huddle', 2, 11);
 await page.screenshot({ path: 'artifacts/13-standup.png' });
 const beforeStandup = await page.evaluate(() => window.__COG__.snapshot());
