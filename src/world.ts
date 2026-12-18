@@ -35,7 +35,7 @@ export class OfficeWorld {
   private readonly markers: { object: THREE.Group; id: string }[] = [];
   private readonly lights: THREE.Mesh[] = [];
   private readonly faceUrls = new Map<string, string>();
-  private cameraAngle = Math.PI / 4;
+  private cameraAngle = new URLSearchParams(location.search).has('playbot') ? 0 : Math.PI / 4;
   private cameraDistance = 52;
   private desiredDistance = 29;
   private drag = false;
@@ -47,9 +47,11 @@ export class OfficeWorld {
   private resizeObserver: ResizeObserver;
 
   constructor(private container: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.7));
-    this.renderer.shadowMap.enabled = true;
+    const lowGraphics = new URLSearchParams(location.search).get('graphics') === 'low';
+    document.body.classList.toggle('low-graphics', lowGraphics);
+    this.renderer = new THREE.WebGLRenderer({ antialias: !lowGraphics, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(lowGraphics ? 0.45 : Math.min(window.devicePixelRatio, 1.7));
+    this.renderer.shadowMap.enabled = !lowGraphics;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.22;
@@ -73,6 +75,10 @@ export class OfficeWorld {
     this.buildOffice();
     this.root = this.home;
     this.buildHome();
+    if (lowGraphics) {
+      this.batchStaticBoxes(this.office);
+      this.batchStaticBoxes(this.home);
+    }
     this.root = this.office;
     this.home.visible = false;
     this.player = this.person('#b7f4d0', '#c58f6b');
@@ -488,7 +494,27 @@ export class OfficeWorld {
       });
     }
   }
-  private blocked(x: number, z: number, radius = 0.35) {
+  private batchStaticBoxes(room: THREE.Group) {
+    const groups = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const mesh of room.children) {
+      if (!(mesh instanceof THREE.Mesh) || mesh.geometry !== this.boxGeometry || mesh.children.length ||
+          Array.isArray(mesh.material) || mesh.material.transparent || this.lights.includes(mesh)) continue;
+      const group = groups.get(mesh.material) ?? [];
+      group.push(mesh);
+      groups.set(mesh.material, group);
+    }
+    for (const [material, meshes] of groups) {
+      if (meshes.length < 2) continue;
+      const batch = new THREE.InstancedMesh(this.boxGeometry, material, meshes.length);
+      meshes.forEach((mesh, index) => {
+        mesh.updateMatrix();
+        batch.setMatrixAt(index, mesh.matrix);
+        room.remove(mesh);
+      });
+      room.add(batch);
+    }
+  }
+  blocked(x: number, z: number, radius = 0.35) {
     if (Math.abs(x) > (this.workplace === 'home' ? 13.4 : 27.2) || Math.abs(z) > (this.workplace === 'home' ? 12.3 : 19.9)) return true;
     return this.colliders.some(c => Math.abs(x - c.x) < c.w / 2 + radius && Math.abs(z - c.z) < c.d / 2 + radius);
   }
@@ -523,6 +549,7 @@ export class OfficeWorld {
     this.resetPosition();
   }
   resetPosition() { this.position.set(0, 0, this.workplace === 'home' ? 5.5 : 12); this.keys.clear(); }
+  faceNorth() { this.cameraAngle = 0; }
   setMap(canvas: HTMLCanvasElement) { this.mapCanvas = canvas; this.mapCtx = canvas.getContext('2d'); }
   resize() {
     const { clientWidth: w, clientHeight: h } = this.container;

@@ -49,6 +49,22 @@ git push origin main
 
 Saves belong to the browser origin. Local-development saves and the public GitHub Pages site's saves are separate.
 
+## Continuous playbot
+
+Click **Autopilot** in the game toolbar or press **P** to let the game play your current shift. From the landing screen it resumes your save or starts with your badge settings. Click **Stop autopilot** or press **P** again to take control. This mode runs in the game tab without installing the worker and uses the ordinary game save.
+
+With the game running locally, run `npx playwright install chromium` and `npm run playbot` in another terminal. Open **http://127.0.0.1:8080** to watch live gameplay. The bot uses keyboard movement, interacts with nearby targets, chooses available dialog actions, and ends shifts. Watching is optional. Stop with Ctrl+C.
+
+For a cloud worker with a reachable game URL:
+
+```bash
+docker build -f Dockerfile.playbot -t cog-playbot .
+docker run --restart unless-stopped -p 127.0.0.1:8080:8080 -v cog-playbot:/data \
+  -e GAME_URL=https://harrisong.github.io/cog-in-a-corp/ cog-playbot
+```
+
+Use a private tunnel or authenticated ingress to reach the viewer remotely. The stream is silent, live MJPEG without playback history. Keep one worker per data volume. `PLAYBOT_DATA` (default `.playbot`) contains the persistent Chromium profile and `issues/`: one JSON ticket per distinct observed game exception, same-origin HTTP failure, or agent session failure, with timestamp and recent actions. Tickets are local files and are not posted to GitHub.
+
 ## Controls
 
 | Control | Action |

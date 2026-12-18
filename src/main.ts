@@ -71,6 +71,7 @@ $('#app').innerHTML = `
     <nav class="top-actions" aria-label="Game tools">
       <button class="icon-button attention hidden" id="event-btn" title="Something needs your attention (G)" aria-label="Something needs your attention">${icon('bell')}</button>
       <button class="icon-button hidden" id="review-btn" title="Code review queue (R)" aria-label="Code review queue"><span class="review-count" id="review-count">0</span>${icon('review')}</button>
+      <button class="resume-button" id="autopilot-btn" title="Toggle autopilot (P)" aria-pressed="false">Autopilot</button>
       <button class="icon-button" id="planner-btn" title="Work-life planner (B)" aria-label="Work-life planner" disabled>${icon('calendar')}</button>
       <button class="icon-button" id="music-btn" title="Original ambient music" aria-label="Turn on ambient music" aria-pressed="false">${icon('music')}</button>
       <button class="icon-button" id="help-btn" title="How to play (H)" aria-label="How to play">${icon('help')}</button>
@@ -752,7 +753,43 @@ document.addEventListener('change', async e => {
   } catch { toast({ text: 'That image could not be read. Try a JPEG or PNG.', tone: 'info' }); }
 });
 
+let autopilot = false;
+let leg: ReturnType<typeof walkingLeg>;
+let nextDecision = 0;
+function toggleAutopilot() {
+  autopilot = !autopilot;
+  world.keys.clear(); leg = undefined;
+  $('#autopilot-btn').setAttribute('aria-pressed', String(autopilot));
+  $('#autopilot-btn').textContent = autopilot ? 'Stop autopilot' : 'Autopilot';
+  if (autopilot && !state) {
+    const resume = document.querySelector<HTMLButtonElement>('#return-resume, #resume-btn');
+    if (resume) resume.click(); else $<HTMLFormElement>('#start-form').requestSubmit();
+  }
+}
+$('#autopilot-btn').addEventListener('click', toggleAutopilot);
+
+function drive(now: number) {
+  if (!state || !autopilot) return;
+  world.faceNorth();
+  if (leg && !modal.open && nearest !== objective()?.id && leg.sign * (world.position[leg.axis] - leg.destination) < -0.12 && now < nextDecision) return;
+  world.keys.clear();
+  if (!leg && now < nextDecision) return;
+  leg = undefined;
+  nextDecision = now + 350;
+  if (modal.open) {
+    const action = modal.querySelector<HTMLButtonElement>(':is([data-next-day],[data-action=standup-blockers],[data-action=ship],[data-action=review-patch],[data-action=meeting-evidence],[data-action=clan-noodle],[data-action=hide],[data-action=incident-start],[data-action=diagnose],[data-action=recover],[data-action=review-self],[data-action=review-team],[data-action=end-day],button[type=submit]):not(:disabled)');
+    if (action) action.click(); else closeModal();
+    return;
+  }
+  const goal = objective();
+  if (!goal || (goal.id === 'pod' && state.hidden)) return;
+  if (nearest === goal.id) { interact(); return; }
+  leg = route(goal);
+  if (leg) { world.keys.add(`Key${leg.key.toUpperCase()}`); nextDecision = now + 5000; }
+}
+
 window.addEventListener('keydown', event => {
+  if (event.code === 'KeyP' && !event.repeat && !(event.target as HTMLElement).matches('input, textarea, select')) { toggleAutopilot(); return; }
   if ((event.target as HTMLElement).matches('input, select, textarea')) return;
   if (event.code === 'Escape') {
     if (!modal.open) { event.preventDefault(); openMenu(); }
@@ -796,6 +833,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - previous) / 1000, 0.05); previous = now;
   if (document.hidden) return;
+  drive(now);
   const active = !!state && !modal.open;
   const result = world.update(dt, state, active);
   wasWatched = result.watched;
@@ -814,7 +852,21 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-// Explicit development-only inspection API for level design and browser integration checks.
+function objective() {
+  if (!state) return null;
+  const mission = missionsFor(state.workplace).find(m => !state!.completed.includes(m.id) && (m.id !== 'standup' || standupOpen(state!)));
+  return stationsFor(state.workplace).find(s => s.id === (mission?.station ?? 'exit'));
+}
+function route(goal: { x: number; z: number }) {
+  return walkingLeg(world.position, goal, (x, z) => world.blocked(x, z));
+}
+if (new URLSearchParams(location.search).has('playbot')) {
+  Object.assign(window, { playbotMap: {
+    blocked: (x: number, z: number) => world.blocked(x, z),
+    position: () => ({ x: world.position.x, z: world.position.z }),
+    objective, route,
+  } });
+}
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) {
   Object.assign(window, { __COG__: {
     snapshot: () => state ? structuredClone(state) : null,
@@ -832,3 +884,4 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) {
     renderStats: () => ({ calls: world.renderer.info.render.calls, triangles: world.renderer.info.render.triangles }),
   } });
 }
+import { walkingLeg } from './autopilot';

@@ -1,0 +1,8 @@
+FROM mcr.microsoft.com/playwright:v1.59.1-noble
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY scripts/playbot.mjs scripts/playbot.mjs
+ENV HOST=0.0.0.0 PORT=8080 PLAYBOT_DATA=/data
+EXPOSE 8080
+CMD ["node", "scripts/playbot.mjs"]
