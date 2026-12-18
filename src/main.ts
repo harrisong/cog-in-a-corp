@@ -357,7 +357,11 @@ function updateHud() {
   const waitingReviews = openPrs(state).length;
   $('#event-btn').classList.toggle('hidden', !state.event);
   $('#event-btn').setAttribute('title', state.event ? `${activeEvent(state)?.title} (G)` : 'Nothing needs your attention');
-  $('#review-btn').classList.toggle('hidden', !waitingReviews);
+  $('#review-btn').classList.remove('hidden');
+  const reviewLabel = waitingReviews ? 'Code review queue' : 'Today’s review notes';
+  $('#review-btn').setAttribute('aria-label', reviewLabel);
+  $('#review-btn').title = `${reviewLabel} (R)`;
+  $('#review-count').classList.toggle('hidden', !waitingReviews);
   $('#review-count').textContent = String(waitingReviews);
   if (state.event) banners.push(`${activeEvent(state)?.title.toUpperCase()} · PRESS G`);
   if (standupOpen(state)) banners.push(`STANDUP OPEN UNTIL 10:30 · ${timeLabel(state.time)}`);
@@ -496,7 +500,7 @@ function openReviewQueue() {
   const waiting = openPrs(state);
   const handled = state.prs.filter(pr => pr.status !== 'open');
   const demo = demoHandoff(state);
-  showModal(`${modalHeader('CODE REVIEW / YOUR QUEUE <span class="paused-label">TIME PAUSED</span>', 'Somebody is blocked on you.', 'Approving is instant, reading takes eleven minutes, and the difference shows up in production about a day later.')}
+  showModal(`${modalHeader('CODE REVIEW / YOUR QUEUE <span class="paused-label">TIME PAUSED</span>', waiting.length ? 'Somebody is blocked on you.' : 'Your review queue is clear.', waiting.length ? 'Approving takes two minutes, reading takes eleven, and the difference can show up in production later this shift.' : 'Revisit today’s decisions and check how the team demo is going.')}
     ${waiting.map(pr => `<div class="pr-card ${pr.risk}">
       ${pr.demoOriginDay ? '<div class="eyebrow">BLOCKS TEAM DEMO</div>' : ''}
       ${pr.promised ? `<div class="eyebrow">${state!.time >= 720 ? 'LUNCH HAS PASSED' : 'DUE BY 12:00'} · YOU PROMISED TO READ THIS ONE</div>` : ''}
