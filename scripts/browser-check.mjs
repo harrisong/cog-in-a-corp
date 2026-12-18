@@ -315,6 +315,17 @@ assert.equal((await page.evaluate(() => window.__COG__.snapshot())).workplace, '
 await page.locator('#menu-btn').click(); await page.locator('[data-menu=end]').click(); await page.locator('[data-next-day]').click();
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).workplace, 'office');
 assert.match(await page.locator('#world canvas').getAttribute('aria-label'), /3D office/);
+// On a phone there is no R key: the last review must not remove access to its notes.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.locator('#review-btn').click();
+const reviewsToRead = await page.locator('[data-pr-choice=review]').count();
+assert.ok(reviewsToRead > 0);
+for (let i = 0; i < reviewsToRead; i++) await page.locator('[data-pr-choice=review]').first().click();
+await page.getByRole('button', { name: 'Today’s review notes' }).click();
+assert.equal(await page.locator('.pr-note').count(), reviewsToRead);
+assert.equal(await page.locator('#modal h2').innerText(), 'Your review queue is clear.');
+await page.locator('.pr-note summary').first().click();
+assert.ok(await page.locator('.pr-note[open] p').isVisible());
 assert.deepEqual(errors, []);
 console.log(JSON.stringify({ result: 'PASS', errors, render: await page.evaluate(() => window.__COG__.renderStats()), screenshots: 'artifacts/' }, null, 2));
 } finally { await browser.close(); await server?.close(); }
