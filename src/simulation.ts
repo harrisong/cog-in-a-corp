@@ -343,8 +343,13 @@ export function applyAction(s: GameState, target: string, action: string, rating
     case 'clan-noodle': case 'clan-salad': case 'clan-coffee': {
       s.clan = action === 'clan-noodle' ? 'Builders' : action === 'clan-salad' ? 'Networkers' : 'Night owls';
       complete(s, 'clan'); effect(s, { energy: 25, stress: -10, influence: s.clan === 'Networkers' ? 10 : 3, bladder: s.clan === 'Night owls' ? 22 : 10 });
-      s.relationships[s.clan === 'Builders' ? 'alex' : s.clan === 'Networkers' ? 'jules' : 'sam'] += 15;
-      text = `You found the ${s.clan}. Lunch becomes an alliance. ${s.clan === 'Night owls' ? 'Incident response gets 30 extra seconds.' : s.clan === 'Builders' ? 'Alex can vouch for your work.' : 'Your next review has a friendly face.'}`;
+      const peer = s.clan === 'Builders' ? 'alex' : s.clan === 'Networkers' ? 'jules' : 'sam';
+      text = `You found the ${s.clan}. Lunch becomes an alliance.`;
+      if (isPresent(s, peer)) {
+        remember(s, peer, `You joined them for ${s.workplace === 'home' ? 'a virtual lunch' : 'lunch'} with the ${s.clan}.`, 15);
+        text += ` ${nameOf(s, peer)} remembers sharing lunch with you.`;
+      }
+      if (s.clan === 'Night owls') text += ' Incident response gets 30 extra seconds.';
       if (s.clan === 'Night owls') s.incidentRemaining += 30;
       break;
     }
