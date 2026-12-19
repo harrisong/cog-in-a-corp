@@ -197,6 +197,7 @@ export function demoHandoff(s: GameState): string {
   if (!isPresent(s, pr.author)) return `${label}: ${owner} has left the team. The demo needs a new owner.`;
   if (pr.rehearsalEnds === undefined) {
     const blocker = pr.status === 'blocked' ? 'requested changes' : pr.status === 'approved' ? 'a failing build' : 'your review';
+    if (pr.status !== 'open') return `${label}: ${owner} is waiting on ${blocker}. The demo slips; this ticket reopens for review next shift.`;
     return `${label}: ${owner} is waiting on ${blocker}. ${s.time > DEMO_SLOT - REHEARSAL_MINUTES ? 'Too late for today’s 15:00 demo.' : 'Unblock them by 14:30 for a 30-minute rehearsal.'}`;
   }
   if (pr.rehearsalEnds > DEMO_SLOT) return `${label}: ${owner} missed the 15:00 slot. Make-up demo booked for tomorrow morning.`;
