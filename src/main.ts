@@ -2,6 +2,7 @@ import './style.css';
 import './work-life.css';
 import './agent.css';
 import './office.css';
+import type { CompanyWorld, Goal } from './company-world';
 import { startCoffeeArcade } from './coffee-arcade';
 import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning, newAgentSession, reviewBranch, ticketOf, type AgentChoice } from './agent';
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
@@ -49,6 +50,10 @@ const icon = (name: string, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 
 let saved: GameState | null = null;
 try { saved = loadGame(localStorage.getItem(SAVE_KEY)); } catch { /* Private-mode storage can be unavailable. */ }
 let state: GameState | null = null;
+let network: CompanyWorld | undefined;
+let personalSlot = SAVE_KEY;
+let lastPresence = 0;
+let openingWorld = false;
 let nearest: string | null = null;
 let activeTarget: string | null = null;
 let trackedMission = 'ship';
@@ -97,10 +102,12 @@ $('#app').innerHTML = `
         <label class="field-label" for="work-schedule">Where do you work?</label>
         <select id="work-schedule" name="work-schedule">${Object.entries(WORK_SCHEDULES).map(([id, schedule]) => `<option value="${id}">${schedule.name}</option>`).join('')}</select>
         <p class="role-flavor" id="schedule-flavor">${WORK_SCHEDULES.office.description}</p>
-        <button class="primary-button start-button" type="submit"><span>Badge in ${icon('arrow')}</span><span class="button-note">YOUR FIRST DAY AWAITS</span></button>
+        <button class="primary-button start-button" type="button" data-world="auto"><span>Badge into the open world ${icon('arrow')}</span><span class="button-note">FIND AN OFFICE</span></button>
+        <button class="resume-button" type="button" data-world="browse">Scan companies / return to my office</button>
+        <button class="resume-button" type="submit">Play a solo shift offline</button>
         ${saved ? `<button class="resume-button" type="button" id="resume-btn">${icon('save')} Continue as ${escape(saved.name)} · Day ${saved.day} ${icon('arrow')}</button>` : ''}
       </form>
-      <div class="intro-footer"><span>${icon('briefcase')} SINGLE PLAYER</span><span>${icon('map')} FREE ROAM</span><span>${icon('coffee')} QUESTIONABLE PERKS</span></div>
+      <div class="intro-footer"><span>${icon('briefcase')} PEER-TO-PEER OFFICES</span><span>${icon('map')} FREE ROAM</span><span>${icon('coffee')} QUESTIONABLE PERKS</span></div>
     </div>
     <div class="world-caption"><span class="caption-line"></span><div><span class="eyebrow">MONOLITH TECHNOLOGIES</span><strong>Great place to work.<sup>™</sup></strong><small>*According to the slide deck.</small></div></div>
     <div class="intro-version"><span class="live-dot"></span> PLAYABLE 3D PROTOTYPE <span>01 / THE MONDAY BUILD</span></div>
@@ -206,14 +213,21 @@ function toast(outcome: Outcome) {
 function save(notify = false) {
   if (!state) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    const resumePosition = { workplace: state.workplace, x: world.position.x, z: world.position.z };
+    localStorage.setItem(personalSlot, JSON.stringify({ ...state, resumePosition }));
     if (notify) toast({ text: 'Progress saved on this browser. Your badge will still work tomorrow.', tone: 'good' });
   } catch {
     if (notify || !saveWarningShown) { toast({ text: 'Browser storage is unavailable. This shift is playable, but progress cannot be saved here.', tone: 'info' }); saveWarningShown = true; }
   }
 }
-function start(game: GameState) {
+function start(game: GameState, restorePosition = false) {
   state = game; world.syncCharacter(state); syncWorkplace();
+  if (restorePosition) {
+    try {
+      const p = JSON.parse(localStorage.getItem(personalSlot) || 'null')?.resumePosition;
+      if (p?.workplace === game.workplace && Number.isFinite(p.x) && Number.isFinite(p.z) && !world.blocked(p.x, p.z)) world.position.set(p.x, 0, p.z);
+    } catch { /* A missing or stale position resumes at the entrance. */ }
+  }
   (document.activeElement as HTMLElement)?.blur();
   $('#interaction').classList.add('hidden');
   $('#intro').classList.add('hidden'); $('#hud').classList.remove('hidden'); document.body.classList.add('playing');
@@ -232,9 +246,63 @@ function syncWorkplace() {
   $('#map-title').textContent = state.workplace === 'home' ? 'HOME / YOUR OWN ECOSYSTEM' : 'FLOOR 04 / THE ECOSYSTEM';
   $('#management-legend').classList.toggle('hidden', state.workplace === 'home');
 }
+function badgeGame() {
+  return newGame($<HTMLInputElement>('#player-name').value, $<HTMLSelectElement>('#role').value as Role, $<HTMLSelectElement>('#campus').value as Campus, $<HTMLSelectElement>('#work-schedule').value as WorkSchedule);
+}
+
+async function openDistrict(auto = false) {
+  if (openingWorld) return;
+  openingWorld = true;
+  try {
+    const { CompanyWorld, teamGoals, companyName, companySaveKey, lastCompany, savedCompanies } = await import('./company-world');
+    const render = () => {
+      const panel = document.querySelector('#world-directory');
+      if (!network) return;
+      const previous = lastCompany();
+      const offices = network.offices();
+      const offline = savedCompanies().filter(id => id !== previous && !offices.some(o => o.id === id));
+      if (network.company) world.setOfficeDoors([...offices.map(o => o.id).filter(id => id !== network!.company), ...offline]);
+      if (!panel || !modal.open) return;
+      panel.innerHTML = `<p role="status">${escape(network.status)}</p>
+        ${previous && previous !== network.company ? `<button class="primary-button" data-office="${previous}">Resume ${companyName(previous)}</button>` : ''}
+        <h3>Online offices</h3><div class="action-list">${offices.map(o => `<button class="action-card" data-office="${o.id}" ${o.id === network!.company ? 'disabled' : ''}>${companyName(o.id)} · ${o.count} online ${o.id === network!.company ? '· YOU ARE HERE' : ''}</button>`).join('') || '<p>No offices visible yet. Badge in to find one or open the first office.</p>'}</div>
+        ${offline.length ? `<h3>Your saved offices</h3><div class="action-list">${offline.map(id => `<button class="action-card" data-office="${id}">Reopen ${companyName(id)}</button>`).join('')}</div>` : ''}
+        ${network.company ? `<h3>Team launch checklist</h3><div class="memory-list">${Object.entries(teamGoals).map(([id, label]) => `<p>${label}: ${escape(network!.board[id as Goal]?.name || 'Open')}</p>`).join('')}</div>
+          <h3>Coworkers online</h3><p>${[state?.name || 'You', ...[...network.people.values()].map(p => `${p.name} (${p.office ? 'office' : 'WFH'})`)].map(escape).join(' · ')}</p>
+          <button class="secondary-button" data-wave ${network.people.size ? '' : 'disabled'}>Wave to coworkers</button>` : `<button class="secondary-button" data-match>Find me an office</button>`}
+        <button class="secondary-button" data-found>${network.founding ? 'Cancel founding request' : 'Found another office with a second player'}</button>`;
+    };
+    if (!network) {
+      network = new CompanyWorld({
+        enter: id => {
+          save(); if (state && personalSlot === SAVE_KEY) saved = state;
+          personalSlot = companySaveKey(id);
+          let resumed: GameState | null = null;
+          try { resumed = loadGame(localStorage.getItem(personalSlot)); } catch { /* Session can still be played. */ }
+          const game = resumed || (state ? newGame(state.name, state.role, state.campus, state.workSchedule) : badgeGame()); game.company = companyName(id);
+          if (modal.open) closeModal(); start(game, !!resumed);
+        }, changed: render, notice: text => toast({ text, tone: 'info' }),
+        position: () => state ? { name: state.name, x: world.position.x, z: world.position.z, office: state.workplace === 'office' } : null,
+        peer: (id, p) => world.setCoworker(id, p),
+      });
+      await network.ready();
+    }
+    showModal(`${modalHeader('OPEN WORLD / ELEVATOR DIRECTORY', 'Company district', 'Travel between offices here. Online players share the floor and team checklist; your shift saves separately in each company.')}<section id="world-directory"></section>`);
+    render();
+    if (auto) {
+      const previous = lastCompany();
+      if (previous) network.enter(previous); else network.autoJoin();
+    }
+  } catch {
+    network?.stop(); network = undefined;
+    showModal(`${modalHeader('OPEN WORLD', 'Could not connect', 'Peer-to-peer play needs WebRTC and a secure browser connection. Try again or play a solo shift.')}`);
+  } finally { openingWorld = false; }
+}
+
+modal.addEventListener('close', () => { if (!modal.open && network && !network.company) { network.stop(); network = undefined; } });
+
 $('#start-form').addEventListener('submit', e => {
-  e.preventDefault();
-  start(newGame($<HTMLInputElement>('#player-name').value, $<HTMLSelectElement>('#role').value as Role, $<HTMLSelectElement>('#campus').value as Campus, $<HTMLSelectElement>('#work-schedule').value as WorkSchedule));
+  e.preventDefault(); start(badgeGame());
 });
 $('#work-schedule').addEventListener('change', () => { $('#schedule-flavor').textContent = WORK_SCHEDULES[$<HTMLSelectElement>('#work-schedule').value as WorkSchedule].description; });
 $('#role').addEventListener('change', () => { $('#role-flavor').textContent = ROLES[$<HTMLSelectElement>('#role').value as Role].title; });
@@ -242,7 +310,7 @@ $('#campus').addEventListener('change', () => {
   const campus = CAMPUSES[$<HTMLSelectElement>('#campus').value as Campus];
   $('#campus-label').textContent = `MONOLITH / ${campus.label.toUpperCase()}`;
 });
-document.querySelector('#resume-btn')?.addEventListener('click', () => { if (saved) start(saved); });
+document.querySelector('#resume-btn')?.addEventListener('click', () => { if (saved) start(saved, true); });
 $('.brand').addEventListener('click', e => { e.preventDefault(); if (state) openMenu(); });
 $('#music-btn').addEventListener('click', async () => {
   try {
@@ -261,6 +329,7 @@ function updateFeed() {
 $('#feed-next').addEventListener('click', () => { currentFeed++; updateFeed(); });
 
 function targetInfo(id: string) {
+  if (id.startsWith('office:')) return { name: `Office ${id.slice(7, 15).toUpperCase()}`, subtitle: 'Ride the lift to this company', color: '#8fe8ed', marker: 'LIFT' };
   const station = stationsFor(state?.workplace).find(s => s.id === id);
   if (station) return { name: station.name, subtitle: station.subtitle, color: station.color, marker: station.marker };
   const npc = COLLEAGUES.find(c => c.id === id)!;
@@ -289,6 +358,7 @@ function teammatePanel(id: string) {
 
 function interaction(target: string) {
   if (!state) return;
+  if (target.startsWith('office:')) { network?.enter(target.slice(7)); return; }
   activeTarget = target;
   if (target === 'arcade' && state.workplace === 'office') {
     showModal(`${modalHeader('OFFICE ARCADE · SHIFT PAUSED', 'Harrison’s Playground', 'Pick a game from Explore below. Your shift will be here when you get back.')}
@@ -297,10 +367,11 @@ function interaction(target: string) {
     return;
   }
   const info = targetInfo(target), colleague = COLLEAGUES.find(c => c.id === target);
-  const actions = actionsFor(state, target);
+  const actions = actionsFor(state, target).filter(action => !network?.company || action.id !== 'jump');
   const demoReview = state.prs.find(pr => pr.demoOriginDay);
   showModal(`${modalHeader(`${colleague ? 'A FELLOW COG' : `${state.workplace === 'home' ? 'HOME' : 'FLOOR 04'} / ${info.marker}`} <span class="paused-label">TIME PAUSED</span>`, escape(info.name), escape(info.subtitle))}
     ${colleague ? teammatePanel(target) : ''}
+    ${target === 'exit' ? '<button class="secondary-button" data-world="browse">Travel to another company</button>' : ''}
     ${colleague && demoReview?.author === target ? `<div class="context-banner">${icon('people')} ${escape(demoHandoff(state))}</div>` : ''}
     ${target === 'cafe' ? `<button class="action-card" data-coffee-arcade><span><strong>Break-room arcade: Brew Bisect</strong><small>Find the commit that broke the coffee machine before CI cuts you off.</small></span><span class="action-tag">PLAY ${icon('arrow')}</span></button>` : ''}
     ${target === 'standup' ? `<div class="context-banner ${state.standup === 'done' || standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? escape(state.standupRecap || 'Today’s standup is done.') : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
@@ -411,13 +482,14 @@ function openHelp() {
     <div class="context-banner">${icon('bell')} <strong>The day interrupts you.</strong> Twice a shift something happens that is not on the roadmap: cake, a fire drill, a red build with your name on it, a critical CVE, a recruiter, a reorg rumour. Press <kbd>G</kbd> to deal with it. Ignoring it is also an answer.</div>
     <div class="context-banner">${icon('terminal')} At your workstation, the coding agent does the typing. <kbd>ENTER</kbd> runs one turn; each turn costs three minutes, some energy, and a little unreviewed code. Stopping to review, compacting the context, or writing a part yourself costs more and breaks less. Merge a branch under 30% unreviewed and it is genuinely yours; over 60% and production finds out for you.</div>
     <div class="context-banner">${icon('calendar')} B opens your work-life planner. Pick office, WFH, or a 3/2 hybrid week. Calendar changes apply to the next shift. WFH gives +90 personal minutes and +10 happiness; prolonged remote runs build burnout and erode team connection.</div>
-    <div class="context-banner">${icon('save')} Progress saves locally every five seconds. Menus pause simulation timers. Resume returns you to the entrance of your current workplace.</div>`);
+    <div class="context-banner">${icon('save')} Progress saves locally every five seconds. Menus pause your shift clock. Resume returns to your saved location, or the entrance for an older save.</div>`);
 }
 $('#help-btn').addEventListener('click', openHelp);
 
 function openMenu() {
   showModal(`${modalHeader('YOUR CALENDAR CAN WAIT', state ? 'Temporarily unavailable.' : 'Welcome to the office.', state ? 'Time is paused. This meeting has no action items.' : 'A playable first chapter of a much larger corporate adventure.')}
     <div class="menu-actions">${state ? `<button class="primary-button" data-close>Back to the floor ${icon('arrow')}</button><button class="secondary-button" data-menu="schedule">${icon('calendar')} Work-life planner · office / WFH / hybrid</button><button class="secondary-button" data-menu="save">${icon('save')} Save progress</button><button class="secondary-button" data-menu="cast">${icon('people')} Characters & role</button><button class="secondary-button" data-menu="journal">${icon('briefcase')} Mission journal</button><button class="secondary-button" data-menu="end">${icon('clock')} End shift & see score</button>` : ''}<button class="secondary-button" data-menu="help">${icon('help')} How to play</button><button class="secondary-button" data-menu="about">${icon('chat')} About this prototype</button>${state ? '<button class="text-button new-game" data-menu="restart">Return to badge-in screen</button>' : ''}</div>`);
+  $('.menu-actions').insertAdjacentHTML('beforeend', '<button class="secondary-button" data-world="browse">Company district · travel and coworkers</button>');
 }
 $('#menu-btn').addEventListener('click', openMenu);
 
@@ -646,6 +718,11 @@ function endShift() {
 document.addEventListener('click', e => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('button');
   if (!button) return;
+  if (button.dataset.world) { void openDistrict(button.dataset.world === 'auto'); return; }
+  if (button.dataset.office) { network?.enter(button.dataset.office); return; }
+  if (button.hasAttribute('data-found')) { network?.toggleFounding(); return; }
+  if (button.hasAttribute('data-match')) { network?.autoJoin(); return; }
+  if (button.hasAttribute('data-wave')) { network?.wave(); toast({ text: 'You waved to the office.', tone: 'info' }); return; }
   if (button.hasAttribute('data-coffee-arcade')) {
     showModal(`${modalHeader('BREAK-ROOM ARCADE · TIME PAUSED', 'Brew Bisect', 'Sixteen commits. Four CI runs. One very long coffee queue.')}<section id="coffee-arcade"></section><button class="text-button" data-cafe>Back to the lunch menu</button>`);
     startCoffeeArcade($('#coffee-arcade')); return;
@@ -661,6 +738,7 @@ document.addEventListener('click', e => {
   }
   if (button.hasAttribute('data-agent-merge') && state?.agent?.status === 'ready') {
     const outcome = applyAction(state, 'desk', 'agent-ship');
+    if (state.completed.includes('ship')) network?.contribute('ship', state.name);
     closeModal(); toast(outcome); updateHud(); save(); return;
   }
   if (button.dataset.eventOption && state) {
@@ -669,6 +747,7 @@ document.addEventListener('click', e => {
   }
   if (button.dataset.pr && button.dataset.prChoice && state) {
     const outcome = resolvePr(state, button.dataset.pr, button.dataset.prChoice as 'approve' | 'review' | 'block');
+    if (button.dataset.prChoice === 'review') network?.contribute('review', state.name);
     toast(outcome); updateHud(); save();
     if (openPrs(state).length) openReviewQueue(); else closeModal();
     return;
@@ -681,6 +760,9 @@ document.addEventListener('click', e => {
     if (action === 'pr-queue') { openReviewQueue(); return; }
     const completedBefore = state.completed.length;
     const outcome = applyAction(state, target, action);
+    if (action === 'standup-blockers') network?.contribute('standup', state.name);
+    if (action === 'recover') network?.contribute('hero', state.name);
+    if (action === 'ship') network?.contribute('ship', state.name);
     closeModal(); toast(outcome);
     if (action === 'jump') syncWorkplace();
     if (state.completed.length > completedBefore) trackedMission = MISSIONS.find(m => !state!.completed.includes(m.id))?.id || trackedMission;
@@ -703,10 +785,10 @@ document.addEventListener('click', e => {
     case 'help': openHelp(); break;
     case 'about': openAbout(); break;
     case 'end': endShift(); break;
-    case 'restart': save(); saved = state; closeModal(); state = null; world.setWorkplace('office'); $('#intro').classList.remove('hidden'); $('#hud').classList.add('hidden'); document.body.classList.remove('playing', 'working-home'); $<HTMLButtonElement>('#planner-btn').disabled = true;
+    case 'restart': save(); if (personalSlot === SAVE_KEY) saved = state; network?.stop(); network = undefined; world.setOfficeDoors([]); personalSlot = SAVE_KEY; closeModal(); state = null; world.setWorkplace('office'); $('#intro').classList.remove('hidden'); $('#hud').classList.add('hidden'); document.body.classList.remove('playing', 'working-home'); $<HTMLButtonElement>('#planner-btn').disabled = true;
       $('#event-btn').classList.add('hidden'); $('#review-btn').classList.add('hidden');
-      if (!document.querySelector('#return-resume')) {
-        const resume = document.createElement('button'); resume.id = 'return-resume'; resume.className = 'resume-button'; resume.type = 'button'; resume.textContent = 'Continue your saved shift →'; resume.addEventListener('click', () => { if (saved) start(saved); }); $('#start-form').append(resume);
+      if (saved && !document.querySelector('#return-resume')) {
+        const resume = document.createElement('button'); resume.id = 'return-resume'; resume.className = 'resume-button'; resume.type = 'button'; resume.textContent = 'Continue your saved solo shift →'; resume.addEventListener('click', () => { if (saved) start(saved, true); }); $('#start-form').append(resume);
       }
       break;
   }
@@ -847,6 +929,7 @@ function frame(now: number) {
   const result = world.update(dt, state, active);
   wasWatched = result.watched;
   if (state && active) {
+    if (network?.company && now - lastPresence > 250) { network.broadcastPosition(); lastPresence = now; }
     const completedBefore = state.completed.length;
     tick(state, dt, result.moving, result.sprinting, result.watched).forEach(toast);
     if (state.completed.length > completedBefore) trackedMission = MISSIONS.find(m => !state!.completed.includes(m.id))?.id || trackedMission;

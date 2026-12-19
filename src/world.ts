@@ -19,6 +19,8 @@ export class OfficeWorld {
   readonly renderer: THREE.WebGLRenderer;
   readonly player: Person;
   readonly npcs: NPC[] = [];
+  private readonly coworkers = new Map<string, Person & { badge: THREE.Sprite }>();
+  private readonly officeDoors = new Map<string, { x: number; sign: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>; door: THREE.Mesh }>();
   private readonly office = new THREE.Group();
   private readonly home = new THREE.Group();
   private readonly officeColliders: Collider[] = [];
@@ -494,6 +496,36 @@ export class OfficeWorld {
       });
     }
   }
+
+  setCoworker(id: string, pose: { name: string; x: number; z: number; office: boolean } | null) {
+    let person = this.coworkers.get(id);
+    if (!pose) {
+      if (!person) return;
+      person.group.removeFromParent();
+      person.shirt.dispose(); person.skin.dispose(); person.face.geometry.dispose();
+      (person.face.material as THREE.Material).dispose();
+      person.badge.material.map?.dispose(); person.badge.material.dispose();
+      this.coworkers.delete(id);
+      return;
+    }
+    if (!person) {
+      const badge = new THREE.Sprite(new THREE.SpriteMaterial());
+      badge.position.y = 2.5; badge.scale.set(2.4, 0.55, 1);
+      person = { ...this.person('#42d4e8', '#cc9e7e'), badge }; person.group.add(badge);
+      this.coworkers.set(id, person); this.office.add(person.group);
+    }
+    if (person.badge.name !== pose.name) {
+      const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 56;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#18343a'; ctx.fillRect(0, 0, 256, 56); ctx.fillStyle = '#b7f4d0';
+      ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(pose.name, 128, 36, 240);
+      person.badge.material.map?.dispose(); person.badge.material.map = new THREE.CanvasTexture(canvas);
+      person.badge.material.needsUpdate = true; person.badge.name = pose.name;
+    }
+    const dx = pose.x - person.group.position.x, dz = pose.z - person.group.position.z;
+    if (Math.hypot(dx, dz) > 0.02) person.group.rotation.y = Math.atan2(dx, dz);
+    person.group.position.set(pose.x, 0, pose.z); person.group.visible = pose.office;
+  }
   private batchStaticBoxes(room: THREE.Group) {
     const groups = new Map<THREE.Material, THREE.Mesh[]>();
     for (const mesh of room.children) {
@@ -526,11 +558,36 @@ export class OfficeWorld {
     }
     return false;
   }
+
+  setOfficeDoors(ids: string[]) {
+    // The lobby has four physical inter-office lifts. The directory serves all floors.
+    const slots = [-9, -3, 3, 9];
+    const visible = ids.slice().sort().slice(0, slots.length);
+    for (const [id, lift] of this.officeDoors) {
+      if (visible.includes(id)) continue;
+      lift.door.removeFromParent(); lift.sign.removeFromParent(); lift.sign.geometry.dispose();
+      lift.sign.material.map?.dispose(); lift.sign.material.dispose(); this.officeDoors.delete(id);
+    }
+    visible.forEach((id, index) => {
+      const x = slots[index];
+      let lift = this.officeDoors.get(id);
+      if (!lift) {
+        const door = this.box(x, 1.45, 20.1, 2.4, 2.9, 0.18, '#43767c', this.office);
+        const sign = this.text(`OFFICE ${id.slice(0, 8).toUpperCase()}`, x, 2.6, 19.96, 2.3, '#b7f4d0', '#213c42');
+        lift = { x, door, sign }; this.officeDoors.set(id, lift);
+      }
+      lift.x = x; lift.door.position.x = x; lift.sign.position.x = x;
+    });
+  }
   nearest(): string | null {
     let distance = 3.1, target: string | null = null;
     for (const s of stationsFor(this.workplace)) {
       const d = Math.hypot(this.position.x - s.x, this.position.z - s.z);
       if (d < distance && !this.lineBlocked(this.position, new THREE.Vector3(s.x, 0, s.z))) { distance = d; target = s.id; }
+    }
+    if (this.workplace === 'office') for (const [id, lift] of this.officeDoors) {
+      const d = Math.hypot(this.position.x - lift.x, this.position.z - 19);
+      if (d < Math.min(distance, 2.2)) { distance = d; target = `office:${id}`; }
     }
     for (const npc of this.npcs) {
       const d = this.position.distanceTo(npc.group.position);
