@@ -134,6 +134,7 @@ await page.keyboard.press('Escape');
 
 await station('The alignment room', -17, -12); await action('meeting-evidence');
 await station('The golden handcuffs café', 17, 11);
+assert.match(await page.locator('[data-action=clan-coffee]').innerText(), /30 extra seconds to respond to an incident/);
 await page.locator('[data-coffee-arcade]').click();
 const coffeeTime = await page.evaluate(() => window.__COG__.snapshot().time);
 for (let run = 0; run < 4; run++) {
