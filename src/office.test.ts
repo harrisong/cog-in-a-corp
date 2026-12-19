@@ -224,7 +224,9 @@ describe('the small rituals that are most of the job', () => {
     const s = newGame('Cog', 'ic', 'seattle');
     const blocker = s.prs[0];
     resolvePr(s, blocker.id, 'block');
+    expect(demoHandoff(s)).toContain('reopens for review next shift');
     nextDay(s);
+    expect(demoHandoff(s)).toContain('Unblock them by 14:30');
     expect(s.prs[0]).toMatchObject({ id: blocker.id, author: blocker.author, status: 'open', demoOriginDay: 1 });
     s.time = 14 * 60 + 19;
     resolvePr(s, blocker.id, 'review');
