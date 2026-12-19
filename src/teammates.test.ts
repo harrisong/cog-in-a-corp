@@ -162,6 +162,20 @@ describe('teammates with memory and consequences', () => {
     expect(s.relationships.alex).toBe(damaged + 9);
   });
 
+  it('repairs a past smirk without apologising for the helpful review that followed it', () => {
+    const s = newGame('Cog', 'ic', 'seattle');
+    const pr = riskyPr(s), id = pr.author;
+    applyAction(s, id, `smirk:${id}`);
+    resolvePr(s, pr.id, 'review');
+    const helpful = s.memory[id][0];
+    for (const raw of [JSON.stringify(s), JSON.stringify({ ...s, grievances: undefined })]) {
+      const resumed = loadGame(raw)!;
+      expect(applyAction(resumed, id, `apologize:${id}`).text).toContain('The smirk');
+      expect(resumed.memory[id]).toEqual([helpful]);
+      expect(actionsFor(resumed, id).find(a => a.id === `apologize:${id}`)?.disabled).toBe(true);
+    }
+  });
+
   it('turns looking after someone into help you are allowed to ask for', () => {
     const s = newGame('Cog', 'ic', 'seattle');
     applyAction(s, 'desk', 'agent-console');

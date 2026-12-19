@@ -60,6 +60,7 @@ export interface GameState extends WorkLifeState {
   prs: PullRequest[];
   /** What each colleague remembers about you, most recent first. */
   memory: Record<string, string[]>;
+  grievances: Record<string, string[]>;
   /** Help you have earned the right to ask for. */
   favors: Record<string, number>;
   /** Colleagues who resigned rather than keep working with you. */
@@ -97,7 +98,7 @@ export function newGame(name: string, role: Role, campus: Campus, schedule: Work
     lastResult: 'Your badge works. A promising start.', lastDayScore: 0,
     company: 'Monolith', mining: false, score: 0, reports: {}, reviewScores: {}, flags: [],
     agent: null, agentShipped: 0, agentTokens: 0,
-    prs: [], memory: {}, favors: {}, departed: [], resignWatch: {}, inheritedWork: 0,
+    prs: [], memory: {}, grievances: {}, favors: {}, departed: [], resignWatch: {}, inheritedWork: 0,
     approver: '', standup: 'pending', standupRecap: '', event: null, eventQueue: [], eventsSeen: [], nextEventAt: 75,
     pendingIncident: 0, pendingIncidentPr: '',
   };
