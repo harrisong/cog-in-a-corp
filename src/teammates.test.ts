@@ -13,6 +13,37 @@ const advance = (s: GameState, seconds: number) => {
 /** Close a shift without the day's unrelated interruptions interfering. */
 const closeShift = (s: GameState) => { s.event = null; s.eventQueue = []; return nextDay(s); };
 
+describe('pilot customer calendar conflict', () => {
+  it('remembers a saved promise and rewards attending the call only once', () => {
+    const game = newGame('Pat', 'ic', 'seattle', 'remote');
+    const id = game.prs.find(pr => pr.demoOriginDay)!.author;
+    applyAction(game, id, `pilot-cover:${id}`);
+    const s = loadGame(JSON.stringify(game))!;
+    s.time = 840;
+    applyAction(s, 'meeting', 'pilot-call');
+    applyAction(s, 'meeting', 'pilot-call');
+    expect(s.time).toBe(860);
+    expect(s.stock).toBe(144);
+    expect(s.memory[id][0]).toContain('showed up');
+    closeShift(s);
+    expect(s.stock).toBe(144);
+  });
+
+  it('settles a missed promise at clock-out, but not a candid decline or written update', () => {
+    for (const choice of ['pilot-cover', 'pilot-decline', 'pilot-async']) {
+      const s = newGame('Pat', 'ic', 'seattle');
+      const id = s.prs.find(pr => pr.demoOriginDay)!.author;
+      applyAction(s, id, `${choice}:${id}`);
+      expect(actionsFor(s, id).some(a => a.id.startsWith('pilot-'))).toBe(false);
+      s.time = 841;
+      applyAction(s, 'meeting', 'pilot-call');
+      const summary = closeShift(s);
+      expect(summary.some(e => e.text.includes('pilot renewal slipped'))).toBe(choice === 'pilot-cover');
+      expect(s.stock).toBe(choice === 'pilot-cover' ? 141.6 : 142.8);
+    }
+  });
+});
+
 describe('teammates with memory and consequences', () => {
   it('opens a review queue every shift with at least one change worth reading', () => {
     const s = newGame('Cog', 'ic', 'seattle');

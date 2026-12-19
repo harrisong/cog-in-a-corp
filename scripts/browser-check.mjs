@@ -299,7 +299,7 @@ assert.equal(await demoOwner.count(), 1);
 const demoKey = await page.evaluate(() => window.__COG__.snapshot().prs.find(pr => pr.demoOriginDay).key);
 assert.ok((await demoOwner.innerText()).includes(demoKey));
 await demoOwner.click();
-assert.ok((await page.locator('.context-banner').innerText()).includes(`team demo · ${demoKey}`));
+assert.ok(await page.locator('.context-banner').filter({ hasText: `team demo · ${demoKey}` }).isVisible());
 await page.keyboard.press('Escape'); await page.keyboard.press('KeyE');
 await page.locator('[data-contact=alex]').click();
 assert.equal(await page.locator('#modal h2').textContent(), 'Taylor');

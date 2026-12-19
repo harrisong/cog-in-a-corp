@@ -1,4 +1,5 @@
 import { agentVerdict, newAgentSession, ticketForDay, ticketOf, validAgentSave, type AgentSession } from './agent';
+import { OPENING_STOCK } from './company-market';
 import { CAMPUSES, COLLEAGUES, MISSIONS, ROLES, type Campus, type MissionId, type Role, type StationId } from './data';
 import {
   eventById, newEventQueue, resolveDeskRitual, resolveStandup, standupActions,
@@ -6,7 +7,7 @@ import {
 } from './office';
 import {
   applySocialAction, isPresent, nameOf, newReviewQueue, openPrs, remember, settleDemo, settleTeammates,
-  teammateActions, reviewerFor, validTeammateSave, type PullRequest,
+  teammateActions, reviewerFor, validTeammateSave, pilotCoverOwner, PILOT_SYNC_DEADLINE, type PullRequest,
 } from './teammates';
 import { adjustTeam, beginWorkday, newWorkLife, nextWorkplace, settleWorkday, validWorkLifeSave, type WorkLifeState, type WorkSchedule } from './work-life';
 
@@ -87,7 +88,7 @@ export function newGame(name: string, role: Role, campus: Campus, schedule: Work
     ...newWorkLife(schedule),
     version: 1, name: name.trim().slice(0, 24) || 'New hire', role, campus,
     day: 1, time: 9 * 60, energy: 88, stress: 18, bladder: 12, heat: 0,
-    reputation: 36, influence: ROLES[role].influence, stock: 142.8,
+    reputation: 36, influence: ROLES[role].influence, stock: OPENING_STOCK,
     stockHistory: [138, 139.5, 138.8, 141, 140.5, 142.8], credits: 0,
     clan: '', completed: [], reviewed: false, incident: 'stable', incidentRemaining: 150,
     pip: 0, pipWork: 0, hidden: false, hiddenTime: 0, idleTime: 0, elapsed: 0,
@@ -147,10 +148,21 @@ export function loadGame(raw: string | null): GameState | null {
 function complete(s: GameState, mission: MissionId) {
   if (!s.completed.includes(mission)) { s.completed.push(mission); s.score += 150; }
 }
-function market(s: GameState, change: number) {
-  s.stock = Math.max(10, Math.round((s.stock + change) * 100) / 100);
+const companyTickers = new WeakMap<GameState, (delta: number) => void>();
+export function connectStock(s: GameState, move: (delta: number) => void) { companyTickers.set(s, move); }
+
+export function displayQuote(s: GameState, price: number) {
+  if (s.stock === price) return;
+  s.stock = price;
   s.stockHistory.push(s.stock);
   s.stockHistory = s.stockHistory.slice(-24);
+}
+
+function market(s: GameState, change: number) {
+  const price = Math.max(10, Math.round((s.stock + change) * 100) / 100);
+  const ticker = companyTickers.get(s);
+  if (ticker) ticker(price - s.stock);
+  else displayQuote(s, price);
 }
 function effect(s: GameState, values: Partial<Pick<GameState, 'energy' | 'stress' | 'bladder' | 'heat' | 'reputation' | 'influence'>>) {
   for (const [key, value] of Object.entries(values)) {
@@ -219,6 +231,7 @@ export function actionsFor(s: GameState, target: StationId | string): Action[] {
       act('work-boundary', 'Set a hard end-of-day boundary', 'Spend 30 personal minutes planning a shutdown ritual. −4 burnout at clock-out.', 'ONCE / DAY', s.freeTime < 30 || s.flags.includes('work-boundary')),
     ];
     case 'meeting': return [
+      ...(pilotCoverOwner(s) && !s.flags.includes('pilot-kept') ? [act('pilot-call', 'Take the promised pilot call', 'Join by 14:00. Spend 20 minutes on an honest delivery plan and secure the pilot renewal.', 'CUSTOMER', s.time > PILOT_SYNC_DEADLINE)] : []),
       act('meeting-evidence', 'Bring evidence and a smaller scope', 'Weekly ops: propose a rollback, an owner, and a realistic deadline.', s.teamSpirit < 40 ? '+6 INFLUENCE' : '+12 INFLUENCE', done('meeting')),
       act('meeting-buzz', '“Let’s leverage an AI-first north star”', 'The VP nods. The engineer quietly opens another job board.', '+INFLUENCE', done('meeting')),
       act('meeting-blame', 'Make it someone else’s action item', 'You escape a task. Your teammates remember.', '+HEAT', done('meeting')),
@@ -302,6 +315,15 @@ export function applyAction(s: GameState, target: string, action: string, rating
   let text = '', tone: Outcome['tone'] = 'good';
   const cooldown = (seconds = 40) => { s.cooldowns[action] = s.elapsed + seconds; };
   switch (action) {
+    case 'pilot-call': {
+      const owner = pilotCoverOwner(s)!;
+      s.flags.push('pilot-kept');
+      s.time = Math.min(1439, s.time + 20); effect(s, { energy: -4, influence: 3 });
+      remember(s, owner, 'You showed up for the customer call you promised to cover.', 10, 3);
+      market(s, 1.2);
+      text = `The pilot renews. ${nameOf(s, owner)} got uninterrupted demo prep, and the team heard you kept your word. Company stock +$1.20.`;
+      break;
+    }
     case 'agent-console': s.agent ??= newAgentSession(s.day); text = `Agent console open: ${ticketOf(s.agent).key}. Enter runs the next turn.`; tone = 'info'; break;
     case 'agent-ship': {
       const session = s.agent!, verdict = agentVerdict(session, s.teamTrust < 40);
@@ -500,7 +522,14 @@ export function dailyScore(s: GameState) {
 export function nextDay(s: GameState): Outcome[] {
   const workplace = nextWorkplace(s);
   s.lastDayScore = dailyScore(s);
-  const consequences = settleTeammates(s);
+  const consequences: Outcome[] = [];
+  const pilotOwner = pilotCoverOwner(s);
+  if (pilotOwner && !s.flags.includes('pilot-kept')) {
+    remember(s, pilotOwner, 'You promised to take the pilot call and left their customer waiting.', -12, -4);
+    adjustTeam(s, -3, -2); market(s, -1.2);
+    consequences.push({ text: `Nobody covered ${nameOf(s, pilotOwner)}’s call. The pilot renewal slipped. Company stock −$1.20.`, tone: 'bad' });
+  }
+  consequences.push(...settleTeammates(s));
   const demoBlocker = settleDemo(s, consequences);
   const exposed = s.flags.includes('exposed');
   settleWorkday(s); s.day++; s.time = 540;

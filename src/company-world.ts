@@ -1,4 +1,5 @@
 import { joinRoom, type MessageAction, type Room } from '@trystero-p2p/nostr';
+import { CompanyMarket, type MarketRow } from './company-market';
 
 export const teamGoals = { standup: 'Name the blocker', review: 'Read a teammate’s diff', ship: 'Ship a useful change', hero: 'Restore checkout' } as const;
 export type Goal = keyof typeof teamGoals;
@@ -39,11 +40,26 @@ const config = { appId: 'harrisong.cog-in-a-corp.district.v1', identity: 'local'
   ...(import.meta.env.VITE_COG_RELAY_URL ? { relayConfig: { urls: [import.meta.env.VITE_COG_RELAY_URL] } } : {}) };
 
 type Hooks = {
+  quote: (price: number) => void;
   enter: (id: string) => void; changed: () => void; notice: (text: string) => void;
   position: () => Presence | null; peer: (id: string, position: Presence | null) => void;
 };
 
 export class CompanyWorld {
+  market = new CompanyMarket();
+  private readonly writer = crypto.randomUUID();
+  private ticker?: MessageAction<MarketRow>;
+  private marketStoragePrefix() { return `${prefix}market.${this.company}.`; }
+  private readonly onStorage = (event: StorageEvent) => {
+    if (!this.company || !event.key?.startsWith(this.marketStoragePrefix()) || !event.newValue) return;
+    try {
+      const merged = this.market.merge(JSON.parse(event.newValue));
+      if (merged) {
+        this.hooks.quote(this.market.price);
+        void this.ticker?.send(merged).catch(() => {});
+      }
+    } catch { /* Ignore invalid or superseded storage events. */ }
+  };
   company = '';
   board: Board = {};
   readonly people = new Map<string, Presence>();
@@ -90,6 +106,7 @@ export class CompanyWorld {
     this.directory.onPeerLeave(({ peerId }) => { this.listings.delete(peerId); this.hooks.changed(); });
     this.directory.onError(() => { this.status = 'Discovery connection interrupted. Saved offices still work.'; this.hooks.changed(); });
     this.timer = setInterval(() => this.advertise(), 2500);
+    window.addEventListener('storage', this.onStorage);
   }
 
   async ready() { this.badge = (await this.directory.getSelf()).userId; }
@@ -131,11 +148,21 @@ export class CompanyWorld {
     const next = joinRoom(config, `office-${id}`);
     this.releaseRoom();
     this.room = next; this.company = id; this.founding = ''; this.arrival = ''; this.board = {};
+    this.market = new CompanyMarket();
     try {
       this.board = mergeBoard({}, JSON.parse(localStorage.getItem(`${prefix}board.${id}`) || '{}'));
       localStorage.setItem(`${prefix}last`, id);
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(this.marketStoragePrefix())) this.market.merge(JSON.parse(localStorage.getItem(key) || 'null'));
+      }
     } catch { this.hooks.notice('Browser storage unavailable: this office may not be saved.'); }
     const board = next.makeAction('board'); this.boardAction = board;
+    const ticker = next.makeAction<MarketRow>('market'); this.ticker = ticker;
+    ticker.onMessage(data => {
+      if (this.room !== next) return;
+      const merged = this.market.merge(data);
+      if (merged) this.saveMarketRow(merged);
+    });
     const pose = next.makeAction('pose'); this.poseAction = pose;
     const waves = next.makeAction('wave'); this.waveAction = waves;
     board.onMessage(data => { if (this.room === next) this.updateBoard(data); });
@@ -151,6 +178,7 @@ export class CompanyWorld {
     next.onPeerJoin(({ peerId }) => {
       if (this.room !== next) return;
       void board.send(this.board, { target: peerId }).catch(() => {});
+      for (const row of this.market.rows.values()) void ticker.send(row, { target: peerId }).catch(() => {});
       this.broadcastPosition();
     });
     next.onPeerLeave(({ peerId }) => {
@@ -181,6 +209,17 @@ export class CompanyWorld {
 
   wave() { void this.waveAction?.send(true).catch(() => {}); }
 
+  private saveMarketRow(row: MarketRow) {
+    try { localStorage.setItem(this.marketStoragePrefix() + row.writer, JSON.stringify(row)); }
+    catch { this.hooks.notice('Company stock could not be saved on this browser.'); }
+    this.hooks.quote(this.market.price);
+  }
+
+  moveStock(delta: number) {
+    const row = this.market.change(this.writer, delta);
+    if (row) { this.saveMarketRow(row); void this.ticker?.send(row).catch(() => {}); }
+  }
+
   private releaseRoom() {
     for (const peer of this.people.keys()) this.hooks.peer(peer, null);
     this.people.clear();
@@ -189,6 +228,7 @@ export class CompanyWorld {
   }
 
   stop() {
+    window.removeEventListener('storage', this.onStorage);
     this.stopped = true; clearTimeout(this.scan); clearInterval(this.timer);
     this.releaseRoom(); void this.directory.leave().catch(() => {});
   }
