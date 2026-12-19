@@ -9,9 +9,11 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
     "playbot": "node scripts/playbot.mjs",
-    "test:browser": "node scripts/browser-check.mjs"
+    "test:browser": "node scripts/browser-check.mjs",
+    "test:companies": "node scripts/company-check.mjs"
   },
   "dependencies": {
+    "@trystero-p2p/nostr": "0.27.0",
     "three": "^0.180.0"
   },
   "devDependencies": {

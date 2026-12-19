@@ -14,6 +14,16 @@ This is a working browser prototype for a larger game, not a finished AAA produc
 
 ## Play locally
 
+### Open-world company district
+
+Choose **Badge into the open world**. On your first visit, the directory briefly scans for online companies and assigns you to one. If none are visible, your browser opens the first office alone. Once inside, use **Menu → Company district** or the office elevators to see other offices, jump between them, or ask a second browser to **Found another office**. Returning players can badge straight back into their most recent company, or scan and select an older saved office. **Play a solo shift offline** keeps the original separate save.
+
+Players on the same floor see each other’s named avatars and can wave from the directory. Walk up to a labeled lift in the lobby and press **E** to visit that office; the directory also lists destinations beyond the four physical lifts. The company’s shared launch checklist records who named a blocker, reviewed a teammate’s diff, shipped work, or restored checkout. Personal meters, NPC relationships, shift clocks and WFH apartments stay personal. Your career and location are saved per company in this browser, automatically and with **Menu → Save progress**.
+
+Trystero uses Nostr relays for discovery and WebRTC for peer data. There is no central company database: the directory lists reachable online offices, and returning participants can reopen offices from their local replicas. A network partition can open separate first offices. Clearing browser storage removes that browser’s saves; an offline browser with no other replica cannot be recovered from the network. HTTPS (or localhost), WebRTC and connectivity to signaling relays are required for multiplayer. `VITE_COG_RELAY_URL` can point a build at your own Nostr signaling relay.
+
+`npm run test:companies` exercises matchmaking, company travel, shared progress and resume with separate Chromium browser contexts and a local signaling fixture.
+
 Requires Node.js 22.12+ and npm.
 
 ```bash
