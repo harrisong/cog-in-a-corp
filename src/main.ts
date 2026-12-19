@@ -18,6 +18,8 @@ const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&am
 const icons: Record<string, string> = {
   cog: '<path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8"/><circle cx="12" cy="12" r="4"/>',
   arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  play: '<path d="m7 4 13 8-13 8Z"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
   chart: '<path d="m3 17 6-6 4 3 8-10M15 4h6v6"/>',
   briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12c6 4 12 4 18 0m-9 1v3"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -76,7 +78,7 @@ $('#app').innerHTML = `
     <nav class="top-actions" aria-label="Game tools">
       <button class="icon-button attention hidden" id="event-btn" title="Something needs your attention (G)" aria-label="Something needs your attention">${icon('bell')}</button>
       <button class="icon-button hidden" id="review-btn" title="Code review queue (R)" aria-label="Code review queue"><span class="review-count" id="review-count">0</span>${icon('review')}</button>
-      <button class="resume-button" id="autopilot-btn" title="Toggle autopilot (P)" aria-pressed="false">Autopilot</button>
+      <button class="icon-button" id="autopilot-btn" title="Start autopilot (P)" aria-label="Autopilot" aria-pressed="false">${icon('play')}</button>
       <button class="icon-button" id="planner-btn" title="Work-life planner (B)" aria-label="Work-life planner" disabled>${icon('calendar')}</button>
       <button class="icon-button" id="music-btn" title="Original ambient music" aria-label="Turn on ambient music" aria-pressed="false">${icon('music')}</button>
       <button class="icon-button" id="help-btn" title="How to play (H)" aria-label="How to play">${icon('help')}</button>
@@ -851,7 +853,9 @@ function toggleAutopilot() {
   autopilot = !autopilot;
   world.keys.clear(); leg = undefined;
   $('#autopilot-btn').setAttribute('aria-pressed', String(autopilot));
-  $('#autopilot-btn').textContent = autopilot ? 'Stop autopilot' : 'Autopilot';
+  $('#autopilot-btn').innerHTML = icon(autopilot ? 'stop' : 'play');
+  $('#autopilot-btn').title = autopilot ? 'Stop autopilot (P)' : 'Start autopilot (P)';
+  $('#autopilot-btn').classList.toggle('enabled', autopilot);
   if (autopilot && !state) {
     const resume = document.querySelector<HTMLButtonElement>('#return-resume, #resume-btn');
     if (resume) resume.click(); else $<HTMLFormElement>('#start-form').requestSubmit();
