@@ -227,7 +227,7 @@ export function actionsFor(s: GameState, target: StationId | string): Action[] {
     case 'cafe': return [
       act('clan-noodle', `${home ? 'Virtual builders’ lunch' : 'Join the builders'} · ${CAMPUSES[s.campus].food}`, 'Engineers trading debugging stories. +energy, +peer trust.', 'BUILDERS', done('clan')),
       act('clan-salad', 'Join the networkers · salad bowls', 'Everyone knows someone on the promotion committee.', 'NETWORKERS', done('clan')),
-      act('clan-coffee', 'Join the night owls · coffee & toast', 'Your incident-response people. Coffee has a bathroom cost.', 'NIGHT OWLS', done('clan')),
+      act('clan-coffee', 'Join the night owls · coffee & toast', 'Get 30 extra seconds to respond to an incident. Coffee has a bathroom cost.', 'NIGHT OWLS', done('clan')),
       act('coffee', 'One more coffee', 'Borrow some energy from your future self.', '+16 ENERGY', cooling('coffee')),
       act('overtime', 'Claim the free overtime dinner', home ? 'A campus-only perk. Your own kitchen does not submit expense reports.' : `Available after ${CAMPUSES[s.campus].mealHour}:00. Stay late, eat free, burn out a little.`, home ? 'OFFICE ONLY' : 'GOLDEN HANDCUFFS', home || s.time < CAMPUSES[s.campus].mealHour * 60 || cooling('overtime')),
     ];
