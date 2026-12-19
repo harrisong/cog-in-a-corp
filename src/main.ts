@@ -615,7 +615,8 @@ function schedulePreview(schedule: WorkSchedule, override: Workplace | null) {
     streak = pattern.streak;
     history.push(place);
     const warning = pattern.strain ? `<small class="schedule-strain">Strain: ${streak >= 3 ? `${streak} straight WFH` : `${pattern.recentHome} of 5 WFH`}</small>` : '';
-    return `<div class="calendar-day ${place}"><span>${['MON', 'TUE', 'WED', 'THU', 'FRI'][(day - 1) % 5]} · ${day}</span>${icon(place === 'home' ? 'home' : 'briefcase')}<strong>${place === 'home' ? 'WFH' : 'OFFICE'}</strong>${warning}</div>`;
+    const exception = i === 0 && override ? '<small>One-day override</small>' : '';
+    return `<div class="calendar-day ${place}"><span>${['MON', 'TUE', 'WED', 'THU', 'FRI'][(day - 1) % 5]} · ${day}</span>${icon(place === 'home' ? 'home' : 'briefcase')}<strong>${place === 'home' ? 'WFH' : 'OFFICE'}</strong>${exception}${warning}</div>`;
   }).join('');
 }
 
