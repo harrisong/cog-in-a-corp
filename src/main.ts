@@ -7,8 +7,8 @@ import { startCoffeeArcade } from './coffee-arcade';
 import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning, newAgentSession, reviewBranch, ticketOf, type AgentChoice } from './agent';
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
 import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
-import { actionsFor, applyAction, clamp, dailyScore, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
-import { CAREFUL_REVIEW_MINUTES, MOOD_LINES, REVIEW_PROMISE_DEADLINE, demoHandoff, moodOf, nameOf, openPrs, present, resolvePr, reviewerFor } from './teammates';
+import { actionsFor, applyAction, clamp, connectStock, dailyScore, displayQuote, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
+import { CAREFUL_REVIEW_MINUTES, MOOD_LINES, PILOT_SYNC_DEADLINE, REVIEW_PROMISE_DEADLINE, demoHandoff, moodOf, nameOf, openPrs, pilotCoverOwner, present, resolvePr, reviewerFor } from './teammates';
 import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, workPattern, type WorkSchedule, type Workplace } from './work-life';
 import { OfficeWorld } from './world';
 import { OfficeAudio } from './audio';
@@ -276,12 +276,16 @@ async function openDistrict(auto = false) {
     };
     if (!network) {
       network = new CompanyWorld({
+        quote: price => { if (state) { displayQuote(state, price); updateHud(); } },
         enter: id => {
           save(); if (state && personalSlot === SAVE_KEY) saved = state;
           personalSlot = companySaveKey(id);
           let resumed: GameState | null = null;
           try { resumed = loadGame(localStorage.getItem(personalSlot)); } catch { /* Session can still be played. */ }
           const game = resumed || (state ? newGame(state.name, state.role, state.campus, state.workSchedule) : badgeGame()); game.company = companyName(id);
+          const companyWorld = network!;
+          displayQuote(game, companyWorld.market.price);
+          connectStock(game, delta => companyWorld.moveStock(delta));
           if (modal.open) closeModal(); start(game, !!resumed);
         }, changed: render, notice: text => toast({ text, tone: 'info' }),
         position: () => state ? { name: state.name, x: world.position.x, z: world.position.z, office: state.workplace === 'office' } : null,
@@ -375,6 +379,7 @@ function interaction(target: string) {
     ${colleague ? teammatePanel(target) : ''}
     ${target === 'exit' ? '<button class="secondary-button" data-world="browse">Travel to another company</button>' : ''}
     ${colleague && demoReview?.author === target ? `<div class="context-banner">${icon('people')} ${escape(demoHandoff(state))}</div>` : ''}
+    ${actions.some(a => a.id.startsWith('pilot-cover:')) ? `<div class="context-banner">${icon('chat')} “The pilot customer wants an update at 14:00, right when I need to prep the demo. Can you cover?”</div>` : ''}
     ${target === 'cafe' ? `<button class="action-card" data-coffee-arcade><span><strong>Break-room arcade: Brew Bisect</strong><small>Find the commit that broke the coffee machine before CI cuts you off.</small></span><span class="action-tag">PLAY ${icon('arrow')}</span></button>` : ''}
     ${target === 'standup' ? `<div class="context-banner ${state.standup === 'done' || standupOpen(state) ? '' : 'danger'}">${icon('people')} ${state.standup === 'done' ? escape(state.standupRecap || 'Today’s standup is done.') : standupOpen(state) ? `The huddle is live until 10:30. It is ${timeLabel(state.time)} — you have ${Math.max(0, Math.round((STANDUP_DEADLINE - state.time) / 0.8))} seconds of real time to get there.` : 'You missed the window. Standup happened; nobody is sure what you are working on.'}</div>` : ''}
     ${target === 'desk' && openPrs(state).length ? `<div class="context-banner">${icon('review')} ${openPrs(state).length} review${openPrs(state).length > 1 ? 's' : ''} waiting on you — ${openPrs(state).map(pr => escape(`${pr.key} (${nameOf(state!, pr.author)})`)).join(', ')}.</div>` : ''}
@@ -425,6 +430,7 @@ function updateHud() {
   $('#watch-status span').textContent = watchedLabel;
   $('#watch-status').classList.toggle('watched', wasWatched || state.heat > 55);
   const banners = [];
+  if (pilotCoverOwner(state) && !state.flags.includes('pilot-kept')) banners.push(state.time <= PILOT_SYNC_DEADLINE ? `PILOT CALL BY 14:00 · ${state.workplace === 'home' ? 'VIDEO-CALL NOOK' : 'ALIGNMENT ROOM'}` : 'MISSED PILOT CALL · RENEWAL AT RISK');
   if (state.incident === 'active' || state.incident === 'diagnosed') {
     const nextStep = state.incident === 'diagnosed' ? 'ROLL BACK' : 'INSPECT METRICS';
     const consoleName = state.workplace === 'home' ? 'REMOTE INCIDENT CONSOLE' : 'PRODUCTION';
@@ -692,6 +698,8 @@ function teamDebrief() {
   ];
   const demo = demoHandoff(state);
   if (demo) lines.push(`${icon('people')} ${escape(demo)}`);
+  const pilotOwner = pilotCoverOwner(state);
+  if (pilotOwner) lines.push(`${icon('calendar')} ${escape(nameOf(state, pilotOwner))}’s pilot call: ${state.flags.includes('pilot-kept') ? 'covered; the customer renewed.' : 'uncovered. Clocking out now leaves the customer waiting and delays renewal.'}`);
   if (state.inheritedWork) lines.push(`${icon('bolt')} You are carrying the work of ${state.inheritedWork} ${state.inheritedWork > 1 ? 'people' : 'person'} who left. It costs energy every day and 15 personal minutes every morning.`);
   if (atRisk.length) lines.push(`${icon('heart')} ${atRisk.map(c => escape(nameOf(state!, c.id))).join(' and ')} ${atRisk.length > 1 ? 'are' : 'is'} one more bad shift from resigning.`);
   return `<div class="team-debrief ${ignored.length || state.standup !== 'done' || atRisk.length ? 'warn' : ''}">${lines.map(line => `<p>${line}</p>`).join('')}</div>`;

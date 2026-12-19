@@ -283,6 +283,9 @@ export function reviewerFor(s: GameState): string | null {
 
 const act = (id: string, label: string, description: string, tag?: string, disabled = false): Action => ({ id, label, description, tag, disabled });
 
+export const PILOT_SYNC_DEADLINE = 14 * 60;
+export const pilotCoverOwner = (s: GameState) => COLLEAGUES.find(c => s.flags.includes(`pilot-cover:${c.id}`))?.id;
+
 export function teammateActions(s: GameState, id: string): Action[] {
   const cooling = (action: string) => (s.cooldowns[action] ?? 0) > s.elapsed;
   const away = !isPresent(s, id);
@@ -293,6 +296,11 @@ export function teammateActions(s: GameState, id: string): Action[] {
   const agent = s.agent && s.agent.status !== 'shipped' ? s.agent : null;
   const gate = (action: string, extra = false) => away || extra || cooling(action);
   return [
+    ...(s.prs.some(pr => pr.author === id && pr.demoOriginDay) && !away && s.time < PILOT_SYNC_DEADLINE && !s.flags.includes('pilot-answered') ? [
+      act(`pilot-cover:${id}`, '“I’ll take the pilot customer call.”', 'They need rehearsal time. Promise to go to the meeting room or video-call nook by 14:00. The customer is deciding whether to renew.', 'COMMIT'),
+      act(`pilot-async:${id}`, 'Draft a candid update together instead', 'Spend 12 minutes now writing down what works and what is still blocked. No meeting promise.', 'WRITE'),
+      act(`pilot-decline:${id}`, '“I can’t cover today. Keep the call.”', 'Protect your focus time. An honest no leaves the scheduling problem with them.', 'DECLINE'),
+    ] : []),
     act(`talk:${id}`, 'Ask how they’re actually doing', `A small conversation that is not a status update. Today: ${MOOD_LINES[mood].toLowerCase()}`, '+TRUST', gate(`talk:${id}`)),
     act(`pair:${id}`, 'Pair on the part you both hate', agent ? 'Twenty minutes on the ugly bit of today’s ticket. Two people, one keyboard, far less slop.' : 'Twenty minutes on the ugly bit of someone’s ticket. Two people, one keyboard.', '−SLOP', gate(`pair:${id}`)),
     act(`help:${id}`, 'Admit you are stuck and ask for help', relationship >= 55 || favor ? 'They have seen this failure mode before. Asking costs nothing but pride.' : 'You have not earned this one yet. Asking anyway will be awkward for both of you.', favor ? 'FAVOR OWED' : relationship >= 55 ? 'ASK' : 'AWKWARD', gate(`help:${id}`)),
@@ -314,6 +322,19 @@ export function applySocialAction(s: GameState, type: string, id: string): Outco
   const mood = moodOf(s, id);
   const cooldown = (seconds: number) => { s.cooldowns[`${type}:${id}`] = s.elapsed + seconds; };
   switch (type) {
+    case 'pilot-cover':
+      s.flags.push('pilot-answered', `pilot-cover:${id}`);
+      remember(s, id, 'You put your name on the pilot call so they could rehearse.', 2);
+      return { text: `${who}: “Thanks. Please take the pilot call by 14:00; they need a real answer on renewal.”`, tone: 'info' };
+    case 'pilot-async':
+      s.flags.push('pilot-answered');
+      applyEffects(s, { minutes: 12, spirit: 3, energy: -2 });
+      remember(s, id, 'You helped write the pilot update without pretending the demo was ready.', 7);
+      return { text: `${who} sends the update you wrote together. The customer agrees to wait for demo evidence. You spent 12 minutes and nobody owes a meeting.`, tone: 'good' };
+    case 'pilot-decline':
+      s.flags.push('pilot-answered');
+      remember(s, id, 'You declined the pilot call up front. They had to juggle the calendar themselves.', -2);
+      return { text: `${who}: “Okay, I’ll handle it.” Your focus block stays intact. They know not to count on your help with this one.`, tone: 'info' };
     case 'talk':
       cooldown(30);
       applyEffects(s, { stress: -5, reputation: 2, spirit: 1 });
