@@ -5,7 +5,7 @@ export const ROLES = {
   middle: { name: 'Middle manager', short: 'Manager · L6', title: 'Your calendar is the final boss.', influence: 38, salary: 205 },
   senior: { name: 'Senior manager', short: 'Sr. manager · L7', title: 'Manage the managers managing you.', influence: 55, salary: 280 },
   vp: { name: 'Vice president', short: 'VP · L8', title: 'Turn uncertainty into a slide deck.', influence: 73, salary: 420 },
-  ceo: { name: 'Chief executive officer', short: 'CEO · L∞', title: 'A vision. A vest. A very large grant.', influence: 90, salary: 900 },
+  ceo: { name: 'King (CEO)', short: 'King · CEO', title: 'The crown comes with the corner office.', influence: 90, salary: 900 },
 } as const;
 export type Role = keyof typeof ROLES;
 
@@ -30,7 +30,7 @@ export interface Station {
 export const STATIONS: Station[] = [
   { id: 'desk', name: 'Your workstation', subtitle: 'Ship it. Then explain why.', x: -9, z: 4.5, color: '#b7f4d0', marker: '01' },
   { id: 'standup', name: 'The standup huddle', subtitle: 'Fifteen minutes. Every morning. Forever.', x: 2, z: 11, color: '#f6a6bd', marker: '11' },
-  { id: 'meeting', name: 'The alignment room', subtitle: 'This could have been an email.', x: -17, z: -12, color: '#bac2ff', marker: '02' },
+  { id: 'meeting', name: 'The alignment room', subtitle: 'This could have been an email.', x: -17, z: -11, color: '#bac2ff', marker: '02' },
   { id: 'cafe', name: 'The golden handcuffs café', subtitle: 'A free lunch has a retention target.', x: 17, z: 11, color: '#f6c76e', marker: '03' },
   { id: 'arcade', name: 'Harrison’s Playground', subtitle: 'Office arcade · No quarters. No sprint points.', x: 22, z: 19.5, color: '#8fe8ed', marker: '12' },
   { id: 'pod', name: 'Focus pods', subtitle: 'Temporarily unavailable.', x: -20, z: 12, color: '#b7f4d0', marker: '04' },

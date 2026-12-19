@@ -301,9 +301,9 @@ const act = (id: string, label: string, description: string, tag?: string, disab
 export const PILOT_SYNC_DEADLINE = 14 * 60;
 export const pilotCoverOwner = (s: GameState) => COLLEAGUES.find(c => s.flags.includes(`pilot-cover:${c.id}`))?.id;
 
-export function teammateActions(s: GameState, id: string): Action[] {
+export function teammateActions(s: GameState, id: string, available = isPresent(s, id)): Action[] {
   const cooling = (action: string) => (s.cooldowns[action] ?? 0) > s.elapsed;
-  const away = !isPresent(s, id);
+  const away = !available;
   const relationship = s.relationships[id] ?? 50;
   const grudge = grievances(s, id)[0];
   const favor = (s.favors[id] ?? 0) > 0;

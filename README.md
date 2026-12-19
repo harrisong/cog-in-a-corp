@@ -61,6 +61,12 @@ Saves belong to the browser origin. Local-development saves and the public GitHu
 
 ## Continuous playbot
 
+### Scheduled online room traffic
+
+`.github/workflows/room-traffic.yml` runs the browserless worker for 15 minutes every four hours, at minute 37 UTC. The 201 autopilot players share a single Trystero connection. Join the room-enabled game with `?room=office-shift` during a visit. Every visit starts fresh bot shifts, promotion standings, and room stock.
+
+The schedule takes effect when the workflow and worker are on the default branch with GitHub Actions enabled. Set the repository Actions variable `BOT_ROOM` to change the scheduled destination, or use **Actions → Scheduled room traffic → Run workflow** to choose a room for one visit. Run only one worker per room, including local workers, to avoid duplicate rosters and competing market updates. To run a bounded visit locally: `BOT_VISIT_SECONDS=900 npm run room:bots -- office-shift`.
+
 Click **Autopilot** in the game toolbar or press **P** to let the game play your current shift. From the landing screen it resumes your save or starts with your badge settings. Click **Stop autopilot** or press **P** again to take control. This mode runs in the game tab without installing the worker and uses the ordinary game save.
 
 With the game running locally, run `npx playwright install chromium` and `npm run playbot` in another terminal. Open **http://127.0.0.1:8080** to watch live gameplay. The bot uses keyboard movement, interacts with nearby targets, chooses available dialog actions, and ends shifts. Watching is optional. Stop with Ctrl+C.

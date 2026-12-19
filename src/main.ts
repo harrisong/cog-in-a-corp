@@ -8,9 +8,10 @@ import { AGENT_PROMPTS, advanceAgent, agentVerdict, isAgentReady, isAgentRunning
 import { CAMPUSES, COLLEAGUES, FEED, MISSIONS, ROLES, missionsFor, stationsFor, type Campus, type Role } from './data';
 import { activeEvent, resolveEvent, standupOpen, STANDUP_DEADLINE } from './office';
 import { actionsFor, applyAction, clamp, connectStock, dailyScore, displayQuote, loadGame, newGame, nextDay, performanceLabel, SAVE_KEY, tick, type GameState, type Outcome } from './simulation';
-import { CAREFUL_REVIEW_MINUTES, MOOD_LINES, PILOT_SYNC_DEADLINE, REVIEW_PROMISE_DEADLINE, demoHandoff, moodOf, nameOf, openPrs, pilotCoverOwner, present, resolvePr, reviewerFor } from './teammates';
+import { CAREFUL_REVIEW_MINUTES, MOOD_LINES, PILOT_SYNC_DEADLINE, REVIEW_PROMISE_DEADLINE, applySocialAction, teammateActions, demoHandoff, moodOf, nameOf, openPrs, pilotCoverOwner, present, resolvePr, reviewerFor } from './teammates';
 import { WORK_SCHEDULES, nextWorkplace, planWork, scheduledWorkplace, workdayForecast, workPattern, type WorkSchedule, type Workplace } from './work-life';
 import { OfficeWorld } from './world';
+import { reportingTree } from './org-tree';
 import { OfficeAudio } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -167,9 +168,33 @@ $('#app').innerHTML = `
 `;
 
 let world: OfficeWorld;
+let roomMembers: import('./room-protocol').RoomMember[] = [];
+let localOrgId = '@you';
+let promotionStandings = 'Waiting for the next room update.';
+let checkInNearby: (() => boolean) | undefined;
 try {
   world = new OfficeWorld($('#world'));
   world.setMap($('#minimap'));
+  const roomId = new URLSearchParams(location.search).get('room');
+  if (roomId) void import('./online-office').then(({ joinOffice }) => { checkInNearby = joinOffice(world, roomId, history => {
+    if (state) { state.stock = history[history.length - 1]; state.stockHistory = [...history]; }
+  }, () => state?.workplace === 'office' ? state.name : '', text => {
+    if (!state) return;
+    state.teamTrust = Math.min(100, state.teamTrust + 1);
+    toast({ text, tone: 'good' });
+  }, openOnlineCoworker, (members, selfId) => { roomMembers = members; localOrgId = selfId; renderRoomChart(); }, {
+    progress: () => state && ({ role: state.role, day: state.day, completed: state.completed }),
+    promote: role => {
+      if (!state) return;
+      state.role = role; state.influence = Math.max(state.influence, ROLES[role].influence);
+      save(); updateHud(); renderRoomChart(); toast({ text: `You earned a promotion to ${ROLES[role].name}.`, tone: 'good' });
+    },
+    standings: text => {
+      promotionStandings = text;
+      const panel = document.getElementById('promotion-standings');
+      if (panel) panel.textContent = text;
+    },
+  }); });
   $('#loading').classList.add('loaded');
   setTimeout(() => $('#loading').remove(), 600);
 } catch (error) {
@@ -362,6 +387,29 @@ function teammatePanel(id: string) {
     `}`;
 }
 
+function openOnlineCoworker(id: string, name: string, send: (action: string) => Promise<string>) {
+  if (!state) return;
+  const shift = state;
+  shift.relationships[id] ??= 50;
+  shift.names[id] = name;
+  const actions = teammateActions(shift, id, true).filter(a => ['talk', 'pair', 'help', 'credit', 'apologize'].includes(a.id.split(':')[0]));
+  showModal(`${modalHeader('A FELLOW COG · ONLINE', escape(name), 'Your shift is paused while you choose.')}${teammatePanel(id)}
+    <div class="action-list">${actions.map((a, i) => `<button class="action-card" data-online-choice="${i}" ${a.disabled ? 'disabled' : ''}><span><strong>${escape(a.label)}</strong><small>${escape(a.description)}</small></span><span class="action-tag">${escape(a.tag ?? '')}</span></button>`).join('')}</div>
+    <div class="modal-bottom"><button class="text-button" data-close>BACK TO WORK <kbd>ESC</kbd></button></div>`);
+  for (const button of modal.querySelectorAll<HTMLButtonElement>('[data-online-choice]')) button.onclick = async () => {
+    const type = actions[Number(button.dataset.onlineChoice)].id.split(':')[0];
+    modal.querySelectorAll<HTMLButtonElement>('[data-online-choice]').forEach(b => b.disabled = true);
+    try {
+      if (!await send(type)) throw new Error('Unavailable');
+      if (state !== shift) return;
+      const outcome = applySocialAction(shift, type, id);
+      if (outcome) toast(outcome);
+      save();
+    } catch { toast({ text: `${name} is unavailable. Try again shortly.`, tone: 'info' }); }
+    if (button.isConnected && modal.open) closeModal();
+  };
+}
+
 function interaction(target: string) {
   if (!state) return;
   if (target.startsWith('office:')) { network?.enter(target.slice(7)); return; }
@@ -476,7 +524,7 @@ function openMap() {
   if (!state) return;
   showModal(`${modalHeader(state.workplace === 'home' ? 'HOME / NO BADGE REQUIRED' : 'FLOOR 04 / MONOLITH TECHNOLOGIES', state.workplace === 'home' ? 'Your own ecosystem.' : 'The corporate ecosystem.', state.workplace === 'home' ? 'Mint is you. Your teammates are a video call away.' : 'Mint is you. Orange is management. Most doors are metaphorical.')}
     <div class="map-layout"><canvas id="large-map" width="620" height="480" aria-label="Expanded workplace map"></canvas><div class="map-directory">${stationsFor(state.workplace).map(s => `<div><span style="color:${s.color}">${s.marker}</span><strong>${s.name}</strong></div>`).join('')}</div></div>
-    <div class="modal-bottom">${icon('pin')} Use WASD to explore. Room markers match the map.</div>`, true);
+    <div class="modal-bottom">${icon('pin')} ${state.workplace === 'office' && new URLSearchParams(location.search).has('room') ? 'Blue dots are online coworkers. ' : ''}Use WASD to explore. Room markers match the map.</div>`, true);
   world.setMap($('#large-map')); world.drawMap(nearest, true);
 }
 $('#map-btn').addEventListener('click', openMap);
@@ -506,16 +554,41 @@ function openAbout() {
     <div class="prose"><p>This browser prototype is a playable foundation for the larger 3D game. It includes an explorable office, a daily standup, a code-review queue with real consequences, teammates who remember what you did, unscripted office events, patrol stealth, meetings, food alliances, career choices, a stock simulation, and timed incident response.</p><p>The watercooler posts and all companies and characters are fictional. Broad themes draw on public workplace conversations, including Blind discussions about performance reviews, work–life balance, and promotion incentives. Anonymous reports are anecdotes, not verified claims.</p><p>Character expressions and personalities are individual traits. Campus variants change setting details and perks. The music is an original procedural loop called <em>Harbour After Hours</em>.</p><p>See <code>docs/GAME_DESIGN.md</code> for the full feature roadmap, and <code>docs/RESEARCH.md</code> for source links.</p></div>`);
 }
 
+function renderRoomChart() {
+  const chart = document.getElementById('room-org-chart');
+  if (!chart || !state) return;
+  const members: { id: string; name: string; label: string; role?: Role; color: string }[] = [
+    { id: localOrgId, name: state.name, label: 'You', role: state.role, color: state.playerColor },
+    ...present(state).map(c => ({ id: c.id, name: nameOf(state!, c.id), label: c.role, role: (c.id === 'devon' ? 'vp' : c.manager ? 'middle' : 'ic') as Role, color: c.color })),
+    ...roomMembers.map(m => ({ ...m, label: m.human ? 'Player' : 'Autopilot bot', color: m.human ? '#b7f4d0' : '#a6b9eb' }))];
+  const expanded = new Set(Array.from(chart.querySelectorAll<HTMLDetailsElement>('details[open]'), d => d.dataset.person));
+  const { roots, reports, size } = reportingTree(members);
+  const firstRender = !chart.firstElementChild;
+  const firstKing = !chart.querySelector('[data-rank="ceo"]');
+  function branch(person: typeof members[number], preview: boolean): string {
+    const children = reports.get(person.id) ?? [];
+    const badge = `<span class="cast-avatar" style="background:${escape(person.color)}">${person.role === 'ceo' ? '<span aria-hidden="true">♛</span>' : icon(children.length ? 'briefcase' : 'people')}</span>`;
+    const title = `<span><strong>${escape(person.name)}</strong><small>${person.role ? ROLES[person.role].name : 'Role pending'} · ${escape(person.label)}</small></span>`;
+    if (!children.length) return `<li class="cast-row org-person">${badge}${title}</li>`;
+    const open = expanded.has(person.id) || (firstRender && preview) || (person.role === 'ceo' && firstKing);
+    return `<li><details class="org-tier" data-rank="${person.role}" data-person="${escape(person.id)}" ${open ? 'open' : ''}><summary>${badge}${title}<em>${children.length} direct · ${size.get(person.id)! - 1} total</em></summary><ul class="org-branches">${children.map((child,i) => branch(child, preview && i === 0)).join('')}</ul></details></li>`;
+  }
+  chart.innerHTML = `<div class="org-root"><span class="eyebrow">COMPANY HIERARCHY</span><strong>${escape(state.company)}</strong><small>${members.length} people</small></div><ul class="org-branches">${roots.map((p,i) => branch(p, i === 0)).join('')}</ul>`;
+}
+
 function openCast() {
   if (!state) return;
-  showModal(`${modalHeader('THE ORG CHART IS YOURS', 'Every cog has a face.', 'Rename your cast, add local face portraits, or try a different level of corporate power.')}
+  showModal(`${modalHeader('PEOPLE DIRECTORY', 'Organization chart', 'Expand a manager to see their direct reports. Promotions update the reporting tree live.')}
+    ${new URLSearchParams(location.search).get('room') ? `<aside class="context-banner"><div><span class="eyebrow">PROMOTION RACE · EVERY MINUTE</span><span id="promotion-standings">${escape(promotionStandings)}</span></div></aside>` : ''}
+    <section id="room-org-chart"></section><details class="org-editor"><summary>Edit your badge and local cast</summary>
     <form id="cast-form">
       <div class="cast-player"><div><label class="field-label" for="edit-name">Your name</label><input id="edit-name" name="name" maxlength="24" value="${escape(state.name)}" required /></div><div><label class="field-label" for="edit-role">Switch role</label><select id="edit-role" name="role">${Object.entries(ROLES).map(([key, role]) => `<option value="${key}" ${state!.role === key ? 'selected' : ''}>${role.name}</option>`).join('')}</select></div></div>
       <div class="appearance-row"><label>Shirt <input type="color" id="shirt-color" value="${escape(state.playerColor)}" /></label><label>Skin tone <input type="color" id="skin-color" value="${escape(state.playerSkin)}" /></label><label class="upload-button">Your face ${icon('people')}<input type="file" accept="image/*" data-face="player" /></label><button type="button" class="text-button" data-remove-face="player">RESET FACE</button></div>
       <div class="cast-list">${COLLEAGUES.map(c => `<div class="cast-row"><span class="cast-avatar" style="background:${c.color}">${icon(c.manager ? 'briefcase' : 'people')}</span><div><input aria-label="Name for ${c.name}" name="npc-${c.id}" value="${escape(state!.names[c.id] || c.name)}" maxlength="24"/><small>${c.role} · ${c.personality}</small></div><label class="upload-button" title="Choose a local face portrait">FACE +<input type="file" accept="image/*" data-face="${c.id}" /></label><button type="button" class="icon-button" data-remove-face="${c.id}" aria-label="Reset ${c.name}'s face">${icon('close')}</button></div>`).join('')}</div>
       <p class="subtle">Portraits are resized and saved only in this browser. Role changes update influence and available management decisions.</p>
       <button class="primary-button" type="submit">Update the org chart ${icon('check')}</button>
-    </form>`, true);
+    </form></details>`, true);
+  renderRoomChart();
 }
 $('#cast-btn').addEventListener('click', openCast);
 
@@ -908,7 +981,7 @@ window.addEventListener('keydown', event => {
   if (event.repeat) return;
   world.keys.add(event.code);
   if (event.code === 'KeyH') openHelp();
-  if (event.code === 'KeyE') interact();
+  if (event.code === 'KeyE' && !checkInNearby?.()) interact();
   if (event.code === 'KeyG') openEvent();
   if (event.code === 'KeyR') openReviewQueue();
   if (event.code === 'KeyJ') openJournal();
@@ -952,6 +1025,8 @@ function frame(now: number) {
     }
     if (now - lastHud > 200) { updateHud(); world.drawMap(nearest); lastHud = now; }
     if (now - lastSave > 5000) { save(); lastSave = now; }
+  } else if (modal.open && now - lastHud > 200 && document.getElementById('large-map')) {
+    world.drawMap(nearest, true); lastHud = now;
   }
 }
 requestAnimationFrame(frame);

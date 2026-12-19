@@ -31,7 +31,7 @@ for (let i = 0; i < queue.length; i++) {
     if (!visited.has(key) && !blocked(nx / 2, nz / 2)) { visited.add(key); queue.push([nx, nz]); }
   }
 }
-for (const [id, x, z] of [['desk', -9, 4.5], ['standup', 2, 11], ['meeting', -17, -12], ['cafe', 17, 11], ['arcade', 22, 19.5], ['pod', -20, 12], ['server', 19, -12], ['hr', 7, -14], ['executive', -5, -15], ['bathroom', 22, 0], ['exit', 0, 17], ['lounge', -18.5, -2]]) {
+for (const [id, x, z] of [['desk', -9, 4.5], ['standup', 2, 11], ['meeting', -17, -11], ['cafe', 17, 11], ['arcade', 22, 19.5], ['pod', -20, 12], ['server', 19, -12], ['hr', 7, -14], ['executive', -5, -15], ['bathroom', 22, 0], ['exit', 0, 17], ['lounge', -18.5, -2]]) {
   assert.ok(visited.has(`${x * 2},${z * 2}`), `${id} is reachable around office furniture`);
 }
 const before = await page.evaluate(() => window.__COG__.position());
@@ -132,7 +132,7 @@ await page.keyboard.press('KeyE');
 assert.equal(await page.locator('[data-action=agent-console]').isDisabled(), true, 'one agent ticket per shift');
 await page.keyboard.press('Escape');
 
-await station('The alignment room', -17, -12); await action('meeting-evidence');
+await station('The alignment room', -17, -11); await action('meeting-evidence');
 await station('The golden handcuffs café', 17, 11);
 assert.match(await page.locator('[data-action=clan-coffee]').innerText(), /30 extra seconds to respond to an incident/);
 await page.locator('[data-coffee-arcade]').click();
@@ -184,6 +184,7 @@ await page.screenshot({ path: 'artifacts/15-teammate-memory.png' });
 await page.keyboard.press('Escape');
 
 await page.keyboard.press('Tab');
+await page.locator('.org-editor summary').click();
 await page.locator('#edit-name').fill('Casey CEO');
 await page.locator('#edit-role').selectOption('ceo');
 await page.locator('[name=npc-alex]').fill('Taylor');

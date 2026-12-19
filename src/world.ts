@@ -44,6 +44,7 @@ export class OfficeWorld {
   private walkingTime = 0;
   private incidentLight: THREE.PointLight;
   private mapCtx: CanvasRenderingContext2D | null = null;
+  readonly onlinePositions = new Map<string, number[][]>();
   private mapCanvas: HTMLCanvasElement | null = null;
   private ambientTime = 0;
   private resizeObserver: ResizeObserver;
@@ -169,6 +170,7 @@ export class OfficeWorld {
     this.box(0, 0.09, 0, 0.78, 0.08, 0.09, '#394a4a', group);
     this.box(0, 0.09, 0, 0.09, 0.08, 0.78, '#394a4a', group);
     this.root.add(group);
+    if (this.root === this.office) this.solid(x, z, 0.82, 0.82);
   }
   private monitor(x: number, z: number, facing = 0) {
     const g = new THREE.Group(); g.position.set(x, 1.15, z); g.rotation.y = facing;
@@ -454,6 +456,8 @@ export class OfficeWorld {
     this.createMarkers(HOME_STATIONS);
   }
 
+  addOfficeCrowd(mesh: THREE.InstancedMesh) { this.office.add(mesh); }
+
   private person(color: string, skinColor: string): Person {
     const group = new THREE.Group();
     const shirt = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
@@ -698,6 +702,16 @@ export class OfficeWorld {
       : [[-20, -14, 13, 11, '#41465c'], [-5, -15, 14, 10, '#554d3c'], [7, -15, 7, 10, '#514456'], [20, -14, 13, 12, '#3b5057'], [-2, 4, 24, 15, '#344d44'], [20, 12, 13, 15, '#605039'], [-21, -1.5, 10, 10, '#57434a'], [-24, 12, 6, 15, '#36594b'], [24, 0, 6, 8, '#38535b'], [2, 11, 5.4, 5.4, '#5d3f4c']];
     areas.forEach(([x, z, width, depth, color]) => { ctx.fillStyle = color; ctx.fillRect(px(x - width / 2), pz(z - depth / 2), width * scale, depth * scale); });
     ctx.strokeStyle = '#789087'; ctx.lineWidth = 1; ctx.strokeRect(px(-width / 2), pz(-depth / 2), width * scale, depth * scale);
+    if (!home) {
+      ctx.fillStyle = '#75caff';
+      const radius = expanded ? 3 : 1.7;
+      ctx.beginPath();
+      for (const positions of this.onlinePositions.values()) for (const [x, z] of positions) {
+        ctx.moveTo(px(x) + radius, pz(z));
+        ctx.arc(px(x), pz(z), radius, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
     for (const s of stationsFor(this.workplace)) {
       ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(px(s.x), pz(s.z), s.id === target ? 5 : 3, 0, Math.PI * 2); ctx.fill();
       if (expanded) { ctx.font = '600 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(s.marker, px(s.x), pz(s.z) - 8); }

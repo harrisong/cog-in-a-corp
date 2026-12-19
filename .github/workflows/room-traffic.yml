@@ -1,0 +1,38 @@
+name: Scheduled room traffic
+
+on:
+  schedule:
+    - cron: '37 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      room:
+        description: Room to visit
+        type: string
+        required: true
+        default: office-shift
+
+permissions:
+  contents: read
+
+concurrency:
+  group: room-traffic-${{ inputs.room || vars.BOT_ROOM || 'office-shift' }}
+  cancel-in-progress: false
+
+jobs:
+  visit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Run a fifteen-minute office shift
+        env:
+          ROOM: ${{ inputs.room || vars.BOT_ROOM || 'office-shift' }}
+          BOT_VISIT_SECONDS: '900'
+        run: npm run room:bots -- "$ROOM"
