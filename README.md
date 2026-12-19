@@ -63,6 +63,8 @@ Saves belong to the browser origin. Local-development saves and the public GitHu
 
 ### Scheduled online room traffic
 
+To test the separate coordinator-free company market, run `npm ci` and `npm run test:room-traffic` on Node 22. Optional arguments set the total writers and maximum concurrent tabs: `npm run test:room-traffic -- 32 32` tests a full mesh; `npm run test:room-traffic -- 1000 12` rotates 1,000 writers through one office. Each tab runs the game's market code over real WebRTC connections, with local discovery and isolated in-memory browser storage. The test checks each writer's row and the resulting price, stale and duplicate updates, late joins, and restoration from storage.
+
 `.github/workflows/room-traffic.yml` runs the browserless worker for 15 minutes every four hours, at minute 37 UTC. The 201 autopilot players share a single Trystero connection. Join the room-enabled game with `?room=office-shift` during a visit. Every visit starts fresh bot shifts, promotion standings, and room stock.
 
 The schedule takes effect when the workflow and worker are on the default branch with GitHub Actions enabled. Set the repository Actions variable `BOT_ROOM` to change the scheduled destination, or use **Actions → Scheduled room traffic → Run workflow** to choose a room for one visit. Run only one worker per room, including local workers, to avoid duplicate rosters and competing market updates. To run a bounded visit locally: `BOT_VISIT_SECONDS=900 npm run room:bots -- office-shift`.

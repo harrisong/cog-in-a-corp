@@ -37,7 +37,7 @@ export function mergeBoard(current: Board, incoming: unknown): Board {
 }
 
 const config = { appId: 'harrisong.cog-in-a-corp.district.v1', identity: 'local' as const, maxReceiveBytes: 16384,
-  ...(import.meta.env.VITE_COG_RELAY_URL ? { relayConfig: { urls: [import.meta.env.VITE_COG_RELAY_URL] } } : {}) };
+  ...(import.meta.env?.VITE_COG_RELAY_URL ? { relayConfig: { urls: [import.meta.env.VITE_COG_RELAY_URL] } } : {}) };
 
 type Hooks = {
   quote: (price: number) => void;
@@ -79,8 +79,8 @@ export class CompanyWorld {
   status = 'Scanning for online offices…';
   private stopped = false;
 
-  constructor(private hooks: Hooks) {
-    this.directory = joinRoom(config, 'office-directory');
+  constructor(private hooks: Hooks, private connect = joinRoom, private storage = () => localStorage) {
+    this.directory = this.connect(config, 'office-directory');
     this.listing = this.directory.makeAction<Listing>('listing');
     const offer = this.directory.makeAction<{ office: string; invitation: string }, boolean>('found-office', { kind: 'request' });
     offer.onRequest((data, { userId }) => {
@@ -145,15 +145,16 @@ export class CompanyWorld {
   enter(id: string) {
     if (!validId(id) || this.stopped || id === this.company) return;
     clearTimeout(this.scan);
-    const next = joinRoom(config, `office-${id}`);
+    const next = this.connect(config, `office-${id}`);
     this.releaseRoom();
     this.room = next; this.company = id; this.founding = ''; this.arrival = ''; this.board = {};
     this.market = new CompanyMarket();
     try {
-      this.board = mergeBoard({}, JSON.parse(localStorage.getItem(`${prefix}board.${id}`) || '{}'));
-      localStorage.setItem(`${prefix}last`, id);
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(this.marketStoragePrefix())) this.market.merge(JSON.parse(localStorage.getItem(key) || 'null'));
+      const storage = this.storage();
+      this.board = mergeBoard({}, JSON.parse(storage.getItem(`${prefix}board.${id}`) || '{}'));
+      storage.setItem(`${prefix}last`, id);
+      for (const key of Object.keys(storage)) {
+        if (key.startsWith(this.marketStoragePrefix())) this.market.merge(JSON.parse(storage.getItem(key) || 'null'));
       }
     } catch { this.hooks.notice('Browser storage unavailable: this office may not be saved.'); }
     const board = next.makeAction('board'); this.boardAction = board;
@@ -192,7 +193,7 @@ export class CompanyWorld {
     const merged = mergeBoard(this.board, data);
     if (JSON.stringify(merged) === JSON.stringify(this.board)) return;
     this.board = merged;
-    try { localStorage.setItem(`${prefix}board.${this.company}`, JSON.stringify(merged)); } catch { this.hooks.notice('Team board could not be saved on this browser.'); }
+    try { this.storage().setItem(`${prefix}board.${this.company}`, JSON.stringify(merged)); } catch { this.hooks.notice('Team board could not be saved on this browser.'); }
     this.hooks.changed();
   }
 
@@ -210,7 +211,7 @@ export class CompanyWorld {
   wave() { void this.waveAction?.send(true).catch(() => {}); }
 
   private saveMarketRow(row: MarketRow) {
-    try { localStorage.setItem(this.marketStoragePrefix() + row.writer, JSON.stringify(row)); }
+    try { this.storage().setItem(this.marketStoragePrefix() + row.writer, JSON.stringify(row)); }
     catch { this.hooks.notice('Company stock could not be saved on this browser.'); }
     this.hooks.quote(this.market.price);
   }

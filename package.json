@@ -11,16 +11,19 @@
     "playbot": "node scripts/playbot.mjs",
     "room:bots": "tsx scripts/room-bots.ts",
     "test:browser": "node scripts/browser-check.mjs",
-    "test:companies": "node scripts/company-check.mjs"
+    "test:companies": "node scripts/company-check.mjs",
+    "test:room-traffic": "tsx scripts/room-traffic-test.mjs"
   },
   "dependencies": {
-    "@trystero-p2p/nostr": "0.27.0",
     "@roamhq/wrtc": "^0.10.0",
+    "@trystero-p2p/nostr": "0.27.0",
     "three": "^0.180.0",
     "trystero": "^0.27.0"
   },
   "devDependencies": {
+    "@trystero-p2p/core": "^0.27.0",
     "@types/three": "^0.180.0",
+    "node-datachannel": "^0.33.7",
     "playwright": "1.59.1",
     "tsx": "^4.23.16",
     "typescript": "~5.9.3",
