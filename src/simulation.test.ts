@@ -57,6 +57,16 @@ describe('consequential office systems', () => {
     expect(s.completed).toContain('hero');
   });
 
+  it('never buys incident time by restarting in the final seconds', () => {
+    const s = newGame('Cog', 'ic', 'seattle');
+    applyAction(s, 'server', 'incident-start');
+    s.incidentRemaining = 14;
+    expect(applyAction(s, 'server', 'reboot').text).toContain('10 seconds remain');
+    tick(s, 0.25, false, false, false);
+    applyAction(s, 'server', 'reboot');
+    expect(s.incidentRemaining).toBe(9.75);
+  });
+
   it('breaks cover on movement and only awards sustained hiding', () => {
     const s = newGame('Cog', 'ic', 'seattle');
     applyAction(s, 'pod', 'hide'); advance(s, 5);
