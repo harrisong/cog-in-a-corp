@@ -82,16 +82,31 @@ export function applyEffects(s: GameState, e: Effects) {
  * Write something into a colleague's memory of you. Bad behaviour travels: `spread`
  * applies a smaller change to everyone else who was in the room, or heard about it.
  */
+// Old saves only have prose. Recognize their authored negative memories until
+// this teammate next records a memory with explicit sentiment.
+const legacyGrievances = ['Heard how you treated', 'The smirk.', 'You LGTM\'d', 'You blocked', 'They waited the whole day', 'You only talk to them', 'You presented their work as yours', 'You went to their manager', 'You skipped standup', 'You missed standup', 'You said “no blockers”', 'You self-approved', 'You made your problem their action item', 'You cut ', 'You declined the pilot call', 'You promised to take the pilot call and left', 'You called your own breakage', 'You sent them a stale doc', 'You told them to read the code', 'You subtweeted their illness', 'You got to MONO-'];
+function grievances(s: GameState, id: string) {
+  return s.grievances[id] ?? (s.memory[id] ?? []).filter(note => legacyGrievances.some(prefix => note.startsWith(prefix)) || note.endsWith('A button click wasn’t what they had in mind.'));
+}
+
+function recordMemory(s: GameState, id: string, note: string, hurt: boolean) {
+  const hurts = new Set(grievances(s, id));
+  if (hurt) hurts.add(note); else hurts.delete(note);
+  const notes = [note, ...(s.memory[id] ?? []).filter(line => line !== note)].slice(0, MEMORY_LIMIT);
+  s.memory[id] = notes;
+  s.grievances[id] = notes.filter(line => hurts.has(line));
+}
+
 export function remember(s: GameState, id: string, note: string, delta = 0, spread = 0) {
   if (!Object.hasOwn(s.relationships, id)) return;
-  s.memory[id] = [note, ...(s.memory[id] ?? []).filter(line => line !== note)].slice(0, MEMORY_LIMIT);
+  recordMemory(s, id, note, delta < 0);
   s.relationships[id] = bound(s.relationships[id] + delta);
   if (!spread) return;
   const gossip = delta < 0 ? `Heard how you treated ${nameOf(s, id)}.` : `Heard you looked after ${nameOf(s, id)}.`;
   for (const peer of present(s)) {
     if (peer.id === id) continue;
     s.relationships[peer.id] = bound(s.relationships[peer.id] + spread);
-    if (Math.abs(spread) >= 4) s.memory[peer.id] = [gossip, ...(s.memory[peer.id] ?? []).filter(l => l !== gossip)].slice(0, MEMORY_LIMIT);
+    if (Math.abs(spread) >= 4) recordMemory(s, peer.id, gossip, spread < 0);
   }
 }
 
@@ -290,7 +305,7 @@ export function teammateActions(s: GameState, id: string): Action[] {
   const cooling = (action: string) => (s.cooldowns[action] ?? 0) > s.elapsed;
   const away = !isPresent(s, id);
   const relationship = s.relationships[id] ?? 50;
-  const grudges = (s.memory[id] ?? []).length > 0;
+  const grudge = grievances(s, id)[0];
   const favor = (s.favors[id] ?? 0) > 0;
   const mood = moodOf(s, id);
   const agent = s.agent && s.agent.status !== 'shipped' ? s.agent : null;
@@ -307,7 +322,7 @@ export function teammateActions(s: GameState, id: string): Action[] {
     act(`credit:${id}`, 'Give them the credit in the channel', 'Name the person, not the team. It costs you nothing and they will remember it for years.', '+14 TRUST', gate(`credit:${id}`, s.flags.includes(`credit:${id}`))),
     act(`review-ask:${id}`, 'Ask them to review your branch', s.approver === id ? 'They already agreed to review it.' : 'Someone has to put their name next to yours before this merges.', s.approver === id ? 'AGREED' : 'REQUEST', gate(`review-ask:${id}`, s.approver === id)),
     act(`cover:${id}`, 'Take their on-call page tonight', mood === 'burned out' ? 'They have been paged three nights running. You can simply make that stop.' : 'An evening of your life for an evening of theirs.', '+18 TRUST', gate(`cover:${id}`, s.flags.includes('cover-oncall'))),
-    act(`apologize:${id}`, 'Apologise for a specific thing', grudges ? `They remember: “${(s.memory[id] ?? [])[0]}”` : 'Nothing to apologise for yet. Give it time.', 'REPAIR', gate(`apologize:${id}`, !grudges)),
+    act(`apologize:${id}`, 'Apologise for a specific thing', grudge ? `They remember: “${grudge}”` : 'Nothing to apologise for yet. Give it time.', 'REPAIR', gate(`apologize:${id}`, !grudge)),
     act(`gossip:${id}`, 'Trade a little office gossip', 'Learn the unofficial org chart. Someone always hears.', '+INFLUENCE', gate(`gossip:${id}`)),
     act(`steal:${id}`, 'Present their work as your own', 'The fastest reputation in the building. The shortest-lived, too.', '+REP / −TRUST', gate(`steal:${id}`)),
     act(`smirk:${id}`, 'Deploy the passive-aggressive smirk', 'Zero words. Surprisingly high communication overhead.', '+HEAT', gate(`smirk:${id}`)),
@@ -388,9 +403,10 @@ export function applySocialAction(s: GameState, type: string, id: string): Outco
       remember(s, id, 'You took their pager on the week they were falling apart.', 18, 5);
       return { text: `You have the pager tonight. ${who} gets to sleep${mood === 'burned out' ? ' for the first time this week' : ''}. +18 trust, and two favours owed. It will cost you tomorrow.`, tone: 'good' };
     case 'apologize': {
-      const grudge = (s.memory[id] ?? [])[0];
+      const [grudge, ...remaining] = grievances(s, id);
       if (!grudge) return { text: 'There is nothing specific to apologise for yet.', tone: 'info' };
-      s.memory[id] = (s.memory[id] ?? []).slice(1);
+      s.memory[id] = s.memory[id].filter(note => note !== grudge);
+      s.grievances[id] = remaining;
       cooldown(120);
       applyEffects(s, { minutes: 10, stress: -6 });
       s.relationships[id] = bound((s.relationships[id] ?? 0) + 9);
@@ -464,7 +480,7 @@ export function settleTeammates(s: GameState): Outcome[] {
   for (const colleague of present(s)) {
     if (colleague.manager) continue;
     const relationship = s.relationships[colleague.id] ?? 50;
-    const grievance = (s.memory[colleague.id] ?? []).length > 0;
+    const grievance = grievances(s, colleague.id).length > 0;
     s.resignWatch[colleague.id] = relationship <= 15 && grievance ? (s.resignWatch[colleague.id] ?? 0) + 1 : 0;
     if ((s.resignWatch[colleague.id] ?? 0) >= 2) {
       s.departed.push(colleague.id);
@@ -493,9 +509,11 @@ export function validTeammateSave(data: Record<string, unknown>): boolean {
       if (pr.rehearsalEnds !== undefined && (!pr.demoOriginDay || !Number.isFinite(pr.rehearsalEnds) || Number(pr.rehearsalEnds) < 0 || Number(pr.rehearsalEnds) > 1440 + REHEARSAL_MINUTES)) return false;
     }
   }
-  if (data.memory !== undefined) {
-    if (!data.memory || typeof data.memory !== 'object' || Array.isArray(data.memory)) return false;
-    for (const notes of Object.values(data.memory as Record<string, unknown>)) {
+  for (const key of ['memory', 'grievances']) {
+    const entries = data[key];
+    if (entries === undefined) continue;
+    if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return false;
+    for (const notes of Object.values(entries)) {
       if (!Array.isArray(notes) || notes.length > MEMORY_LIMIT) return false;
       if (!notes.every(note => typeof note === 'string' && note.length <= 300)) return false;
     }
