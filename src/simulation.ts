@@ -360,7 +360,13 @@ export function applyAction(s: GameState, target: string, action: string, rating
     case 'incident-start': s.incident = 'active'; s.incidentRemaining = incidentWindow(s); effect(s, { stress: 10 }); market(s, -5); text = `SEV-1: checkout errors are climbing. Inspect the metrics before touching anything.${s.teamSpirit < 40 ? ' Low team spirit cost 30 seconds of coordination time.' : ''}`; tone = 'bad'; break;
     case 'diagnose': s.incident = 'diagnosed'; effect(s, { energy: -6, stress: 5 }); text = 'Release 4.2 exhausted the connection pool. Previous release is healthy. Roll back and verify.'; break;
     case 'recover': s.incident = 'resolved'; complete(s, 'hero'); effect(s, { reputation: 25, influence: 10, stress: -18, heat: -15 }); market(s, 9.4); s.credits += 75; s.mining = false; text = 'ALL SYSTEMS NOMINAL. You restored checkout and credited the team. The best hero leaves a runbook. +25 reputation.'; break;
-    case 'reboot': s.incident = 'active'; s.incidentRemaining = Math.max(10, s.incidentRemaining - 25); effect(s, { stress: 12, heat: 8 }); market(s, -2.5); tone = 'bad'; text = 'The restart added a cold-cache spike. You lost 25 seconds. Diagnose the actual fault.'; break;
+    case 'reboot': {
+      const lost = Math.min(25, Math.max(0, s.incidentRemaining - 10));
+      s.incidentRemaining -= lost;
+      s.incident = 'active'; effect(s, { stress: 12, heat: 8 }); market(s, -2.5); tone = 'bad';
+      text = `The restart added a cold-cache spike. ${Math.ceil(s.incidentRemaining)} seconds remain. Diagnose the actual fault.`;
+      break;
+    }
     case 'mine': s.mining = !s.mining; effect(s, { heat: s.mining ? 12 : -3 }); text = s.mining ? 'Fictional mining job started. Credits trickle in. The compute audit is watching.' : 'Mining job stopped. The utilization graph is still in the audit log.'; tone = 'info'; break;
     case 'hr-report': effect(s, { heat: -20, influence: 4 }); cooldown(90); text = 'Your documented report has an owner and a follow-up date. A paper trail is less dramatic, more useful.'; break;
     case 'hr-support': effect(s, { stress: -18, energy: 5 }); cooldown(60); text = 'A workload boundary is agreed in writing. “Resilience” is not a staffing strategy.'; break;
