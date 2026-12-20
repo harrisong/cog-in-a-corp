@@ -767,7 +767,7 @@ function teamDebrief() {
   if (state.standup === 'done') standupSummary = escape(state.standupRecap || 'Attended.');
   else if (standupOpen(state)) standupSummary = 'still open until 10:30. Return to this shift to attend; clocking out now costs 4 team spirit and 2 team trust.';
   const lines = [
-    `${icon('review')} Reviews: ${reviewed.length} read properly, ${stamped.length} waved through, ${blocked.length} blocked, ${ignored.length} left open overnight.`,
+    `${icon('review')} Reviews: ${reviewed.length} read properly, ${stamped.length} waved through, ${blocked.length} blocked. ${ignored.length ? `${ignored.length} still open. Return to this shift to review them before clock-out.` : 'Your queue is clear.'}`,
     `${icon('people')} Standup: ${standupSummary}`,
   ];
   const demo = demoHandoff(state);
