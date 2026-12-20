@@ -213,6 +213,7 @@ export function resolveEvent(s: GameState, optionId: string): Outcome {
 
 export const STANDUP_DEADLINE = 10 * 60 + 30;
 export const standupOpen = (s: GameState) => s.standup === 'pending' && s.time <= STANDUP_DEADLINE;
+const hasUnreadBlocker = (s: GameState) => (s.agent?.slop ?? 0) > 40;
 
 const act = (id: string, label: string, description: string, tag?: string, disabled = false): Action => ({ id, label, description, tag, disabled });
 
@@ -223,7 +224,7 @@ export function standupActions(s: GameState): Action[] {
   const struggling = present(s).find(c => !c.manager && moodOf(s, c.id) === 'blocked');
   return [
     act('standup-blockers', 'Say the actual blocker out loud', 'Name the thing that is stuck, name who can unstick it, and sit down. Ninety seconds.', '+TRUST', done || late),
-    act('standup-green', '“No blockers, everything on track”', s.agent && s.agent.slop > 40 ? 'There is, in fact, a blocker. It is 800 lines long and nobody has read it.' : 'The safest sentence in software. Also the least useful.', 'SAFE', done || late),
+    act('standup-green', '“No blockers, everything on track”', hasUnreadBlocker(s) ? 'There is, in fact, a blocker. It is 800 lines long and nobody has read it.' : 'The safest sentence in software. Also the least useful.', hasUnreadBlocker(s) ? '+10 HEAT' : '+2 HEAT', done || late),
     act('standup-unblock', struggling ? `Raise ${nameOf(s, struggling.id)}’s blocker for them` : 'Raise someone else’s blocker for them', struggling ? 'They have not asked for help in four days. You can ask on their behalf.' : 'Nobody is visibly stuck today. A rare and suspicious morning.', '+18 TRUST', done || late || !struggling),
     act('standup-review', blocked ? `Commit to reviewing ${blocked.key} today` : 'Commit to clearing the review queue', 'Say a time out loud in front of witnesses. It is the only thing that makes reviews happen.', 'COMMITMENT', done || late || !blocked),
     act('standup-ramble', 'Nine minutes of context nobody asked for', 'Yesterday, in chronological order, including the parts that did not matter.', '−SPIRIT', done || late),
@@ -243,7 +244,7 @@ export function resolveStandup(s: GameState, action: string): Outcome | null {
       return { text: 'Ninety seconds: what is stuck, who can unstick it, and what you need by when. Two people offer to help before you sit down. +4 team trust, +5 spirit.', tone: 'good' };
     case 'standup-green': {
       s.standup = 'done';
-      const hiding = (s.agent?.slop ?? 0) > 40;
+      const hiding = hasUnreadBlocker(s);
       applyEffects(s, { minutes: 12, heat: hiding ? 10 : 2, spirit: -1, score: 20 });
       if (hiding) remember(s, 'morgan', 'You said “no blockers” on the morning your diff was unreadable.', -6);
       return {

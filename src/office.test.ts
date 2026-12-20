@@ -103,6 +103,7 @@ describe('standup, every morning, forever', () => {
 
   it('punishes “no blockers” exactly when there is a blocker', () => {
     const honest = newGame('Cog', 'ic', 'seattle');
+    expect(actionsFor(honest, 'standup').find(a => a.id === 'standup-green')?.tag).toBe('+2 HEAT');
     expect(applyAction(honest, 'standup', 'standup-green').tone).toBe('info');
     expect(honest.heat).toBe(2);
     expect(honest.memory.morgan).toBeUndefined();
@@ -110,6 +111,7 @@ describe('standup, every morning, forever', () => {
     const hiding = newGame('Cog', 'ic', 'seattle');
     applyAction(hiding, 'desk', 'agent-console');
     hiding.agent!.slop = 70;
+    expect(actionsFor(hiding, 'standup').find(a => a.id === 'standup-green')?.tag).toBe('+10 HEAT');
     const outcome = applyAction(hiding, 'standup', 'standup-green');
     expect(outcome.tone).toBe('bad');
     expect(hiding.heat).toBe(10);
