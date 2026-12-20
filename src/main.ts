@@ -603,7 +603,7 @@ function lifeSummary() {
   return `<div class="life-summary">${metrics.map(([name, value, delta]) => {
     const change = Math.round(clamp(value + delta) - value);
     return `<div><span>${name}</span><strong>${Math.round(value)}<small>${change > 0 ? '+' : ''}${change} at clock-out</small></strong></div>`;
-  }).join('')}</div><p class="subtle life-summary-note">${state.freeTime} personal minutes left today · ${forecast.streak} consecutive WFH days · ${forecast.recentHome} home days in the latest ${Math.min(5, state.workHistory.length + 1)} shifts.</p>`;
+  }).join('')}</div><p class="subtle life-summary-note">${state.freeTime} personal minutes left today · WFH streak: ${forecast.streak} · Recent shifts at home (including today): ${forecast.recentHome}/${Math.min(5, state.workHistory.length + 1)}.</p>`;
 }
 
 function schedulePreview(schedule: WorkSchedule, override: Workplace | null) {

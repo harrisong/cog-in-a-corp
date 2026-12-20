@@ -232,6 +232,7 @@ assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > in
 await page.setViewportSize({ width: 1440, height: 1000 });
 await page.keyboard.press('KeyB');
 const beforePlanning = await page.evaluate(() => window.__COG__.snapshot());
+assert.match(await page.locator('.life-summary-note').innerText(), /WFH streak: 0 · Recent shifts at home \(including today\): 0\/2/);
 await page.locator('#plan-schedule').selectOption('remote');
 assert.match(await page.locator('.calendar-day').nth(2).innerText(), /Strain: 3 straight WFH/);
   await page.locator('#plan-next').selectOption('office');
