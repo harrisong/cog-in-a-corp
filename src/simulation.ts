@@ -208,6 +208,8 @@ function reviewQueueAction(s: GameState): Action {
 }
 
 const shipLabel = (s: GameState) => {
+  if (s.completed.includes('ship')) return 'Shipping objective complete this shift';
+  if (!s.reviewed) return 'Ship a tested fix · review the AI-generated patch first';
   const reviewer = reviewerFor(s);
   return reviewer ? `Ship a tested fix · ${nameOf(s, reviewer)} approves it` : 'Self-approve and ship a tested fix';
 };

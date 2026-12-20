@@ -69,6 +69,7 @@ assert.ok(afterStandup.teamTrust > beforeStandup.teamTrust, 'naming a real block
 await station('Your workstation', -9, 4.5);
 await page.screenshot({ path: 'artifacts/03-code-review.png' });
 assert.equal(await page.locator('[data-action=ship]').isDisabled(), true);
+assert.match(await page.locator('[data-action=ship]').innerText(), /review the AI-generated patch first/);
 
 // Other people's code: read one properly, wave one through, and watch the queue shrink.
 const queued = await page.evaluate(() => window.__COG__.snapshot().prs);
