@@ -55,6 +55,7 @@ async function action(id) {
 await page.locator('#menu-btn').click();
 await page.locator('[data-menu=end]').click();
 assert.match(await page.locator('.team-debrief').innerText(), /Standup: still open until 10:30/);
+assert.match(await page.locator('.team-debrief').innerText(), /3 still open\. Return to this shift to review them before clock-out/);
 await page.locator('.debrief-back').click();
 await station('The standup huddle', 2, 11);
 await page.screenshot({ path: 'artifacts/13-standup.png' });
