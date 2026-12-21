@@ -516,7 +516,7 @@ function updateHud() {
 function openJournal() {
   if (!state) return;
   showModal(`${modalHeader('YOUR PERSONAL ROADMAP', 'The Monday agenda.', `${MISSIONS.length} ways to leave this place slightly better—or at least more interesting.`)}
-    <div class="journal-grid">${missionsFor(state.workplace).map((m, i) => `<button class="journal-card ${state!.completed.includes(m.id) ? 'done' : ''}" data-journal-track="${m.id}"><span class="eyebrow">${state!.completed.includes(m.id) ? '✓ COMPLETE' : `SIDE QUEST 0${i + 1}`}</span><h3>${m.title}</h3><p>${m.text}</p><span class="reward">${m.reward} ${icon('arrow')}</span></button>`).join('')}</div>
+    <div class="journal-grid">${missionsFor(state.workplace).map((m, i) => `<button class="journal-card ${state!.completed.includes(m.id) ? 'done' : ''}" data-journal-track="${m.id}"><span class="eyebrow">${state!.completed.includes(m.id) ? '✓ COMPLETE' : `SIDE QUEST 0${i + 1}`}</span><h3>${m.title}</h3><p>${m.id === 'standup' && state!.standup === 'done' ? escape(state!.standupRecap || 'Attended today’s standup.') : m.text}</p><span class="reward">${m.reward} ${icon('arrow')}</span></button>`).join('')}</div>
     <div class="context-banner">Free roam is the point. Try different decisions, switch roles, or clock out whenever you want.</div>`, true);
 }
 $('#journal-btn').addEventListener('click', openJournal);
