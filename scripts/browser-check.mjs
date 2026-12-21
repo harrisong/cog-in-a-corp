@@ -64,6 +64,9 @@ await action('standup-blockers');
 const afterStandup = await page.evaluate(() => window.__COG__.snapshot());
 assert.equal(afterStandup.standup, 'done', 'standup can be completed inside the morning window');
 assert.ok(afterStandup.completed.includes('standup'));
+await page.keyboard.press('KeyJ');
+assert.equal(await page.locator('[data-journal-track=standup] p').innerText(), afterStandup.standupRecap);
+await page.keyboard.press('Escape');
 assert.ok(afterStandup.teamTrust > beforeStandup.teamTrust, 'naming a real blocker earns team trust');
 
 await station('Your workstation', -9, 4.5);
