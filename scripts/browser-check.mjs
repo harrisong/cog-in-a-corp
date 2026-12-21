@@ -174,6 +174,9 @@ assert.equal(await page.evaluate(() => window.__COG__.snapshot().incidentRemaini
 await action('diagnose');
 assert.match(await page.locator('#incident-banner').innerText(), /ROLL BACK AT PRODUCTION/);
 await page.keyboard.press('KeyE'); await action('recover');
+await page.keyboard.press('KeyJ');
+assert.match(await page.locator('[data-journal-track=hero] p').innerText(), /rolled it back, and verified that checkout was healthy again/);
+await page.keyboard.press('Escape');
 await station('The corner office', -5, -15); await action('review-self');
 assert.equal((await page.evaluate(() => window.__COG__.snapshot())).completed.length, 7);
 
